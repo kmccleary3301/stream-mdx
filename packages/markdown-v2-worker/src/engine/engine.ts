@@ -84,6 +84,8 @@ import type {
   ContentPolicy,
   RestrictedComponentDescriptor,
   SoftBreakMode,
+  LookaheadBudgets,
+
 } from "@stream-mdx/core";
 import { validateSyntaxExtensionDescriptor } from "./registered-component-owner";
 import {
@@ -118,6 +120,8 @@ import {
   dedentIndentedCode,
   stripCodeFence,
 } from "@stream-mdx/core";
+import { createMathAwareTableExtension } from "../parser/math-aware-table";
+
 import {
   CalloutsPlugin,
   FootnotesPlugin,
@@ -1469,6 +1473,10 @@ export class MarkdownEngine {
   private contentComponents: Map<string, RestrictedComponentDescriptor> = new Map();
   private softBreaks: SoftBreakMode = "preserve";
   private mathOptions?: MathParseOptions;
+  private lookaheadBudgets?: Partial<LookaheadBudgets>;
+  private autolinkSingleLabelHosts = false;
+  private mathPipesInTables = false;
+
   private linkDestinations?: LinkDestinationOptions;
   private messageQueue: Promise<void> = Promise.resolve();
   private inputPolicy: ContentPolicy = "restricted";
@@ -1541,6 +1549,7 @@ export class MarkdownEngine {
       createBlockCompatibilityExtension(() => this.contentPolicy === "restricted" ? this.getActiveContentComponents() : undefined),
       HtmlContinuationExtension,
       ...(footnotes ? [FootnoteDefinitionInterruptExtension] : []),
+      ...(this.mathPipesInTables ? [createMathAwareTableExtension(this.mathOptions)] : []),
       ...(this.extensions?.markdown ?? []),
     ]);
     const customMarkdownExtensions = this.extensions?.markdown ?? [];
@@ -1582,13 +1591,16 @@ export class MarkdownEngine {
       parser: this.mdParser,
       inlineParser: this.inlineParser,
       inlineSettlement: this.rootParagraphInlineSettlement(),
-      prepareProvisionalInline: (content, onAttemptedReference) => this.parseInlineStreaming(
-        content,
-        this.rootParagraphInlineContext(),
-        undefined,
-        onAttemptedReference,
-        false,
-      ).inline,
+      prepareProvisionalInline: (content, onAttemptedReference) => {
+        const parsed = this.parseInlineStreaming(
+          content,
+          this.rootParagraphInlineContext(),
+          undefined,
+          onAttemptedReference,
+          false,
+        );
+        return { nodes: parsed.inline, status: parsed.status };
+      },
       prepareSpanChildren: (content, baseOffset, provisional, ownerId, ownerGeneration, spanIndex) =>
         this.rootParagraphSpanChildren(content, baseOffset, provisional, ownerId, ownerGeneration, spanIndex),
       ...(this.rootParagraphWindowAttestation ? { attestation: this.rootParagraphWindowAttestation } : {}),
@@ -1848,6 +1860,8 @@ export class MarkdownEngine {
       mathOptions: this.mathOptions,
       linkDestinations: this.linkDestinations,
       ...(inlineExt ? { extensions: inlineExt } : {}),
+      autolinkSingleLabelHosts: this.autolinkSingleLabelHosts,
+
       ...(this.syntaxRules.length > 0 ? { syntax: this.syntaxRules } : {}),
     });
     this.documentPluginState.inlineParser = this.inlineParser;
@@ -2284,6 +2298,10 @@ export class MarkdownEngine {
       lazyTokenization?: { enabled?: boolean; thresholdLines?: number };
       themes?: CodeHighlightThemes;
       listIndentation?: boolean;
+      lookaheadBudgets?: Partial<LookaheadBudgets>;
+      autolinkSingleLabelHosts?: boolean;
+      mathPipesInTables?: boolean;
+
     },
     syntax?: SyntaxExtensionDescriptor,
     html?: HtmlOptions,
@@ -2406,7 +2424,17 @@ export class MarkdownEngine {
       emitHighlightTokens: docPlugins?.emitHighlightTokens ?? true,
       emitDiffBlocks: docPlugins?.emitDiffBlocks ?? false,
       listIndentation: docPlugins?.listIndentation ?? false,
+      lookaheadBudgets: docPlugins?.lookaheadBudgets,
+      autolinkSingleLabelHosts: docPlugins?.autolinkSingleLabelHosts ?? false,
+      mathPipesInTables: docPlugins?.mathPipesInTables ?? false,
+
     };
+    this.lookaheadBudgets = enable.lookaheadBudgets;
+    this.autolinkSingleLabelHosts = enable.autolinkSingleLabelHosts;
+    this.mathPipesInTables = enable.mathPipesInTables;
+    this.enableMath = enable.math;
+    this.mathOptions = mathOptions;
+
     this.documentPluginState.callouts = enable.callouts;
     this.buildMarkdownParser(enable.tables, enable.footnotes);
 
@@ -6254,6 +6282,9 @@ export class MarkdownEngine {
       math: this.enableMath,
       regexAppend: regexEnabled ? this.inlineParser.getRegexAnticipationAppend(content) : null,
       context,
+      lookaheadBudgets: this.lookaheadBudgets,
+      inlineParser: this.inlineParser,
+
     });
     const prepared = orchestration.prepared;
     const inline = existingInline ?? (prepared.kind === "raw"
@@ -6287,7 +6318,7 @@ export class MarkdownEngine {
       delete meta.inlineLookaheadInvalidated;
       delete meta.mixedLookahead;
     }
-    if (parsed && shouldTrackInline) meta.inlineStatus = parsed.status;
+    if (parsed && (shouldTrackInline || parsed.status === "complete")) meta.inlineStatus = parsed.status;
     else delete meta.inlineStatus;
     block.payload.meta = Object.keys(meta).length > 0 ? meta : undefined;
   }
@@ -7757,13 +7788,16 @@ export class MarkdownEngine {
         },
         inlineSettlement: this.rootParagraphInlineSettlement(),
         sourceTextReader: reader,
-        prepareProvisionalInline: (text, onAttemptedReference) => this.parseInlineStreaming(
-          text,
-          context,
-          undefined,
-          onAttemptedReference,
-          false,
-        ).inline,
+        prepareProvisionalInline: (text, onAttemptedReference) => {
+          const parsed = this.parseInlineStreaming(
+            text,
+            context,
+            undefined,
+            onAttemptedReference,
+            false,
+          );
+          return { nodes: parsed.inline, status: parsed.status };
+        },
         prepareSpanChildren: (text, baseOffset, provisional, ownerId, generation, spanIndex) =>
           this.rootParagraphSpanChildren(
             text,

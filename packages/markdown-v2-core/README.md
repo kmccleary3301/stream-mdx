@@ -63,7 +63,7 @@ This prepares inline records only. It does not provide a paragraph owner, transp
 
 `createBlockCompatibilityExtension()` keeps admitted GFM table body rows such as `--` and `===`, while a native thematic break still ends the table. Ordinary Setext headings, paragraph-to-table interruption, disabled tables and caller grammar overrides retain their respective behavior.
 
-Core and Worker pin `@lezer/markdown` to 1.6.1 because native settlement and table compatibility inspect its private state. Re-establish the native grammar regressions before upgrading that dependency; this is not a replacement Markdown grammar.
+Core and Worker declare `@lezer/markdown` and `@lezer/common` as peer dependencies so host extensions share the parser's runtime identities. The compatible Markdown range is `^1.6.1`; package tests and builds run against 1.8.3. Native settlement and table compatibility inspect parser internals, so retain the native grammar regression tests when upgrading Lezer.
 
 
 ## Related Packages

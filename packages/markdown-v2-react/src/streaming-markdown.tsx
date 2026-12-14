@@ -7,7 +7,7 @@ import { DefaultLinkSafetyModal, type LinkSafetyModalProps } from "./components"
 import type { ContentComponentsMap } from "./components/content-components";
 import { normalizeContentComponents } from "./components/content-components";
 import type { TrustedMdxEngine } from "./trusted-mdx-contract";
-import type { Block, CodeHighlightEngine, CodeHighlightOutputMode, CodeHighlightThemes, CodeHighlightingMode, ContentPolicy, FormatAnticipationConfig, PatchMetrics } from "@stream-mdx/core";
+import type { Block, CodeHighlightEngine, CodeHighlightOutputMode, CodeHighlightThemes, CodeHighlightingMode, ContentPolicy, FormatAnticipationConfig, LookaheadBudgets, PatchMetrics } from "@stream-mdx/core";
 import { SourceCapacityError, StreamSessionError, type AppendResult, type FinalizeResult, type WaitForCapacityOptions } from "@stream-mdx/protocol";
 import { SOURCE_ADMISSION_HARD_LIMIT, SOURCE_ADMISSION_SOFT_LIMIT } from "./source-admission-limits";
 export { SourceCapacityError, StreamSessionError } from "@stream-mdx/protocol";
@@ -102,6 +102,9 @@ export interface StreamingFeatureFlags {
   themes?: CodeHighlightThemes;
   /** Recover excess same-line list-marker indentation as paragraph content. */
   listIndentation?: boolean;
+  lookaheadBudgets?: Partial<LookaheadBudgets>;
+  autolinkSingleLabelHosts?: boolean;
+  mathPipesInTables?: boolean;
 }
 
 /**

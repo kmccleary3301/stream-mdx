@@ -18,6 +18,8 @@ export type LinkReferenceMap = Map<string, LinkReferenceDefinition> | Record<str
 
 export interface InlineExtension {
   name: string;
+  /** Treat matching link labels as literal when identifying math delimiters. */
+  isLiteralLinkLabel?: (label: string, href: string) => boolean;
   lezer: MarkdownConfig;
   toInline: (
     element: MarkdownElement,
@@ -39,6 +41,9 @@ export interface InlineParserOptions {
    */
   enableMath?: boolean;
 
+  /** Add autolinks for HTTP URLs whose host contains a single label. */
+  autolinkSingleLabelHosts?: boolean;
+
   /** Sanitizer allowlist and tags whose content is literal rather than markdown. */
   html?: HtmlOptions;
 
@@ -50,7 +55,7 @@ export interface InlineParserOptions {
   /**
    * Additional inline extensions.
    */
-    extensions?: InlineExtension[];
+  extensions?: InlineExtension[];
 
   /**
    * Declarative syntax rules.

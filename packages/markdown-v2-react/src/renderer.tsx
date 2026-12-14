@@ -449,6 +449,11 @@ export class MarkdownRenderer implements Renderer {
       ...(emitHighlightTokens !== undefined ? { emitHighlightTokens } : {}),
       ...(emitDiffBlocks !== undefined ? { emitDiffBlocks } : {}),
       listIndentation: this.config.plugins?.listIndentation ?? false,
+      ...(this.config.plugins?.lookaheadBudgets !== undefined
+        ? { lookaheadBudgets: this.config.plugins.lookaheadBudgets }
+        : {}),
+      autolinkSingleLabelHosts: this.config.plugins?.autolinkSingleLabelHosts ?? false,
+      mathPipesInTables: this.config.plugins?.mathPipesInTables ?? false,
     };
     const initialization = {
       ...completion,

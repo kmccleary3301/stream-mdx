@@ -52,6 +52,7 @@ export * from "./perf/backpressure";
 export * from "./perf/patch-coalescing";
 export * from "./streaming/custom-matcher";
 export * from "./streaming/inline-streaming";
+export type { LookaheadBudgets } from "./streaming/lookahead-contract";
 export * from "./native-table-lowering";
 export * from "./admission";
 export type {

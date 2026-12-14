@@ -5,6 +5,8 @@ import type { TableBlockSnapshot, TableBlockSourceMetadata, TableHeaderRecord, T
 import type { ParagraphBlockSnapshot, ParagraphBlockSourceMetadata, ParagraphSpanRecord, ParagraphSpanUpdate } from "./paragraph-records";
 import type { TableRowIndexUpdate } from "./table-row-index";
 import type { CodeDiffStatus } from "./node-handles";
+import type { LookaheadBudgets } from "./streaming/lookahead-contract";
+
 
 /** Matching worker, renderer and NDJSON schema identity; protocol re-exports this value. */
 export const STREAM_MDX_SCHEMA_VERSION = "2.0";
@@ -328,6 +330,9 @@ export type WorkerIn =
         };
         themes?: CodeHighlightThemes;
         listIndentation?: boolean;
+        lookaheadBudgets?: Partial<LookaheadBudgets>;
+        autolinkSingleLabelHosts?: boolean;
+        mathPipesInTables?: boolean;
       };
       contentPolicy?: ContentPolicy;
       contentComponents?: readonly RestrictedComponentDescriptor[];
