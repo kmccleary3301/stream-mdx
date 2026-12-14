@@ -12,6 +12,7 @@ import type {
   CodeHighlightThemes,
   ContentPolicy,
   FormatAnticipationConfig,
+  LookaheadBudgets,
   HtmlOptions,
   InlineHtmlDescriptor,
   InlineNode,
@@ -409,6 +410,9 @@ export interface RendererConfig extends ElementFilterOptions {
     emitDiffBlocks?: boolean;
     /** Recover excess same-line list-marker indentation as paragraph content. */
     listIndentation?: boolean;
+    lookaheadBudgets?: Partial<LookaheadBudgets>;
+    autolinkSingleLabelHosts?: boolean;
+    mathPipesInTables?: boolean;
   };
   mathOptions?: MathOptions;
   linkDestinations?: LinkDestinationOptions;

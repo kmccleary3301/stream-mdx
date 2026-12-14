@@ -63,9 +63,6 @@
     "prepack": "npm run build && npm run build:hosted"
   },
   "dependencies": {
-    "@lezer/common": "^1.2.3",
-    "@lezer/lr": "^1.4.2",
-    "@lezer/markdown": "1.6.1",
     "@stream-mdx/core": "1.1.0",
     "@stream-mdx/plugins": "1.1.0",
     "@mdx-js/mdx": "^3.1.0",
@@ -81,5 +78,13 @@
     "shiki": "^1.29.2",
     "unified": "^11.0.5",
     "vfile-message": "^4.0.3"
+  },
+  "peerDependencies": {
+    "@lezer/common": "^1.2.3",
+    "@lezer/markdown": "^1.6.1"
+  },
+  "devDependencies": {
+    "@lezer/common": "^1.2.3",
+    "@lezer/markdown": "1.8.3"
   }
 }

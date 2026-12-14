@@ -282,11 +282,14 @@ function lowerNestedBlockSnapshot(
   } | undefined;
   // Finalized trusted-MDX sources keep authored inline ranges for compiler-owned native children.
   const trustedSource = meta?.trustedMdxSource === true && block.isFinalized;
-  const parseInline = (text: string, positions?: readonly number[]): InlineNode[] => {
+  const settledAfter = (to: number): boolean =>
+    to < mapping.source.length && /\S/u.test(mapping.source.read(to, Math.min(mapping.source.length, to + 256)));
+
+  const parseInline = (text: string, positions?: readonly number[], settled = false): InlineNode[] => {
     if (mapping.presentationInput && positions) {
       return mapInlineSourceRanges(inlineParser.parse(text, { cache: false, sourceOffset: 0 }), positions);
     }
-    if (block.isFinalized) {
+    if (block.isFinalized || settled) {
       return trustedSource && positions
         ? mapInlineSourceRanges(inlineParser.parse(text, { sourceOffset: 0 }), positions)
         : inlineParser.parse(text);
@@ -294,7 +297,12 @@ function lowerNestedBlockSnapshot(
     if (streamingInline) return streamingInline(text);
     const formatAnticipation = meta?.formatAnticipation ?? { inline: true, mathInline: true, mathBlock: true, regex: true };
     const regexAppend = normalizeFormatAnticipation(formatAnticipation).regex ? inlineParser.getRegexAnticipationAppend(text) : "";
-    const prepared = prepareInlineStreamingContent(text, { formatAnticipation, math: meta?.mathEnabled !== false, regexAppend });
+    const prepared = prepareInlineStreamingContent(text, {
+      formatAnticipation,
+      math: meta?.mathEnabled !== false,
+      regexAppend,
+      inlineParser,
+    });
     if (prepared.kind === "raw") return [{ kind: "text", text }];
     return inlineParser.parse(prepared.content, { cache: false });
   };
@@ -493,7 +501,11 @@ function lowerNestedBlockSnapshot(
           const taskPrefix = isTask ? leaf.text.match(/^\[([ xX])\][ \t]+/) : null;
           const primaryText = taskPrefix ? leaf.text.slice(taskPrefix[0].length) : leaf.text;
           primarySourcePositions = leaf.positions?.slice(taskPrefix?.[0].length ?? 0);
-          inline = parseInline(primaryText, primarySourcePositions);
+          inline = parseInline(
+            primaryText,
+            primarySourcePositions,
+            primaryRange !== undefined && settledAfter(primaryRange.to),
+          );
           // Trusted sources leave JSX to the trusted compiler, so they never split native MDX segments.
           if (!trustedSource) {
             const baseOffset = primaryRange
@@ -673,7 +685,7 @@ function lowerNestedBlockSnapshot(
         const prefixLength = /^(?:#{1,6})(?:\s+|$)/.exec(display)?.[0].length ?? 0;
         inlineSourcePositions = inlineSourcePositions.slice(prefixLength, prefixLength + headingText.length);
       }
-      inline = parseInline(headingText, inlineSourcePositions);
+      inline = parseInline(headingText, inlineSourcePositions, settledAfter(range.to));
     } else if (name === "HorizontalRule") {
       type = "hr";
     } else if (name === "HTMLBlock" || name === "CommentBlock" || name === "ProcessingInstructionBlock") {
@@ -681,7 +693,7 @@ function lowerNestedBlockSnapshot(
       baseMeta.lezerNodeType = name;
     } else {
       inlineSourceText = display;
-      inline = parseInline(display, inlineSourcePositions);
+      inline = parseInline(display, inlineSourcePositions, settledAfter(range.to));
     }
     const raw = type === "html" ? display : readRaw(node);
     const nested: Block = {

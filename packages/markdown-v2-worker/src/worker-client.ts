@@ -1,7 +1,7 @@
 // V2 Worker Client for Markdown Renderer
 // Similar interface to the V1 streaming worker client
 
-import type { CodeHighlightOutputMode, CodeHighlightingMode, ContentPolicy, FormatAnticipationConfig, RestrictedComponentDescriptor, WorkerIn, WorkerOut } from "@stream-mdx/core";
+import type { CodeHighlightOutputMode, CodeHighlightingMode, ContentPolicy, FormatAnticipationConfig, LookaheadBudgets, RestrictedComponentDescriptor, WorkerIn, WorkerOut } from "@stream-mdx/core";
 import { STREAM_MDX_SCHEMA_VERSION } from "@stream-mdx/core";
 import { createDefaultWorker, releaseDefaultWorker, type CreateDefaultWorkerOptions } from "./create-default-worker";
 
@@ -138,6 +138,9 @@ export class MarkdownWorkerClient {
         enabled?: boolean;
         thresholdLines?: number;
       };
+      lookaheadBudgets?: Partial<LookaheadBudgets>;
+      autolinkSingleLabelHosts?: boolean;
+      mathPipesInTables?: boolean;
     },
     contentPolicy?: ContentPolicy,
     contentComponents?: readonly RestrictedComponentDescriptor[],

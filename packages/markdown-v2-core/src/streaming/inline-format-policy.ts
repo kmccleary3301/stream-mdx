@@ -3,6 +3,9 @@ import type { NormalizedFormatAnticipation } from "./inline-streaming";
 import { analyzeMathTailShadow } from "./math-tail-shadow";
 import { applyRepairOps, renderAppendedSuffix } from "./lookahead-repair";
 import { LookaheadBudget } from "./lookahead-budget";
+import type { InlineParser } from "../inline-parser";
+import { mathDelimiterSpan } from "../inline/math-scopes";
+
 
 type TokenKind = "code" | "strike" | "strong" | "em" | "math-inline" | "math-display";
 
@@ -182,6 +185,7 @@ export function planInlineFormat(
   request: LookaheadRequest,
   anticipation: NormalizedFormatAnticipation,
   enableMath: boolean,
+  inlineParser?: InlineParser,
 ): InlineFormatPlan {
   if (request.raw.length > request.budgets.maxScanChars) {
     if (!request.context.provisional) {
@@ -190,7 +194,7 @@ export function planInlineFormat(
     return budgetFallback("inline-format", "budget-chars");
   }
   const budget = new LookaheadBudget(request.budgets);
-  const scan = scanInlineTokens(request.raw, enableMath, request.budgets.maxScanChars);
+  const scan = scanInlineTokens(request.raw, enableMath, request.budgets.maxScanChars, inlineParser);
   const hasIncompleteFormatting = scan.stack.some((token) => token === "code" || token === "strike" || token === "strong" || token === "em");
   const hasIncompleteMathInline = scan.stack.includes("math-inline");
   const hasIncompleteMathDisplay = scan.stack.includes("math-display");
@@ -278,12 +282,17 @@ export function planInlineFormat(
   };
 }
 
-function scanInlineTokens(content: string, enableMath: boolean, maxScanChars: number): { stack: TokenKind[]; mathDisplayCrossedNewline: boolean; maxDepth: number } {
+function scanInlineTokens(
+  content: string,
+  enableMath: boolean,
+  maxScanChars: number,
+  inlineParser?: InlineParser,
+): { stack: TokenKind[]; mathDisplayCrossedNewline: boolean; maxDepth: number } {
   const stack: TokenKind[] = [];
-  let mathDisplayOpen = false;
   let mathDisplayCrossedNewline = false;
   let maxDepth = 0;
   const scanEnd = Math.min(content.length, Math.max(0, maxScanChars));
+  const scopes = enableMath ? inlineParser?.getMathScopes(content) : null;
 
   const toggleToken = (token: TokenKind) => {
     const last = stack[stack.length - 1];
@@ -295,19 +304,11 @@ function scanInlineTokens(content: string, enableMath: boolean, maxScanChars: nu
     }
   };
 
-  const shouldOpenInlineMath = (index: number) => {
-    const next = index + 1 < scanEnd ? content[index + 1] ?? "" : "";
-    return !/\d/.test(next);
-  };
 
   for (let i = 0; i < scanEnd; i += 1) {
     const code = content.charCodeAt(i);
-    if (code === 10 || code === 13) {
-      if (mathDisplayOpen) {
-        mathDisplayCrossedNewline = true;
-      }
-      continue;
-    }
+    if (code === 10 || code === 13) continue;
+    if (stack[stack.length - 1] === "code" && code !== 96) continue;
     if (code === 96) {
       toggleToken("code");
       continue;
@@ -327,21 +328,23 @@ function scanInlineTokens(content: string, enableMath: boolean, maxScanChars: nu
       continue;
     }
     if (enableMath && code === 36) {
-      if (i + 1 < scanEnd && content.charCodeAt(i + 1) === 36) {
-        toggleToken("math-display");
-        if (mathDisplayOpen) {
-          mathDisplayOpen = false;
-          mathDisplayCrossedNewline = false;
-        } else {
-          mathDisplayOpen = true;
-          mathDisplayCrossedNewline = false;
-        }
-        i += 1;
-      } else {
-        const mathInlineOpen = stack.includes("math-inline");
-        if (mathInlineOpen || shouldOpenInlineMath(i)) {
-          toggleToken("math-inline");
-        }
+      const end = mathDelimiterSpan(
+        content,
+        i,
+        scanEnd,
+        scopes,
+        inlineParser?.isCurrencySafeMath() ?? true,
+      );
+      if (end > 0) {
+        i = end - 1;
+        continue;
+      }
+      if (end === 0) {
+        const display = content[i + 1] === "$";
+        if (!display && /[0-9]/u.test(content[i + 1] ?? "")) continue;
+        toggleToken(display ? "math-display" : "math-inline");
+        if (display) mathDisplayCrossedNewline = /[\r\n]/u.test(content.slice(i));
+        break;
       }
     }
   }

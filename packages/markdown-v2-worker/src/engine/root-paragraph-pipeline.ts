@@ -4,7 +4,6 @@ import {
   generateBlockId,
   type AppendSourceDocument,
   type InlineParser,
-  type InlineNode,
   type NodeSnapshot,
   type ParagraphBlockSourceMetadata,
   type ParagraphSpanRecord,
@@ -24,6 +23,7 @@ import {
   type ParagraphSourceChange,
   type ParagraphInlineSettlementMode,
   type PreparedParagraphSpanContent,
+  type PreparedProvisionalInline,
   type RootParagraphSourceOwnerCounters,
 } from "./root-paragraph-owner";
 
@@ -42,7 +42,7 @@ export interface RootParagraphPipelineOptions {
   readonly prepareProvisionalInline?: (
     content: string,
     onAttemptedReference: (label: string) => void,
-  ) => readonly InlineNode[];
+  ) => PreparedProvisionalInline;
   readonly prepareSpanChildren?: (
     content: string,
     baseOffset: number,

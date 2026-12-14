@@ -95,13 +95,19 @@
     "prepack": "npm run build"
   },
   "dependencies": {
-    "@lezer/common": "^1.2.3",
-    "@lezer/markdown": "1.6.1",
     "dompurify": "^3.1.6",
     "entities": "^6.0.1",
     "rehype-parse": "^9.0.0",
     "rehype-sanitize": "^6.0.0",
     "rehype-stringify": "^10.0.0",
     "unified": "^11.0.5"
+  },
+  "peerDependencies": {
+    "@lezer/common": "^1.2.3",
+    "@lezer/markdown": "^1.6.1"
+  },
+  "devDependencies": {
+    "@lezer/common": "^1.2.3",
+    "@lezer/markdown": "1.8.3"
   }
 }

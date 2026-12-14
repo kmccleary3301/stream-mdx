@@ -6,6 +6,8 @@ import type {
   LookaheadRepairOp,
   LookaheadRequest,
 } from "./lookahead-contract";
+import type { InlineParser } from "../inline-parser";
+
 import { planInlineFormat, planRegexLookahead, traceFromFormatPlan, traceFromRegexPlan } from "./inline-format-policy";
 import { planHtmlInline, planMdxTag, planMdxExpression, traceFromPlan } from "./mixed-tag-policy";
 import { applyRepairOps, renderAppendedSuffix } from "./lookahead-repair";
@@ -126,6 +128,8 @@ export type InlineLookaheadPrepareOptions = {
   math?: boolean;
   regexAppend?: string | null;
   context?: Partial<LookaheadContainerContext>;
+  lookaheadBudgets?: Partial<LookaheadBudgets>;
+  inlineParser?: InlineParser;
 };
 
 export type InlineLookaheadPrepareResult = {
@@ -170,11 +174,11 @@ export function prepareInlineStreamingLookahead(
     raw: content,
     absoluteRange: { start: 0, end: content.length },
     context,
-    budgets: { ...DEFAULT_LOOKAHEAD_BUDGETS },
+    budgets: { ...DEFAULT_LOOKAHEAD_BUDGETS, ...options?.lookaheadBudgets },
   };
 
   const traces: LookaheadDecisionTrace[] = [];
-  const formatPlan = planInlineFormat(request, anticipation, enableMath);
+  const formatPlan = planInlineFormat(request, anticipation, enableMath, options?.inlineParser);
   traces.push(traceFromFormatPlan(formatPlan, request.raw, context.containerSignature));
 
   if (formatPlan.decision === "raw") {

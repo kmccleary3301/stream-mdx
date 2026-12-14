@@ -160,6 +160,85 @@ function testCurrencyLikeDollarDoesNotAnticipateMath() {
   assert.strictEqual(currency.content, "Bridgewater | $150 billion |");
 }
 
+function testMathScopesInInlineContexts(): void {
+  const parser = new InlineParser({ maxCacheEntries: 0 });
+  const codePreview = prepareInlineStreamingLookahead("`price $5", {
+    formatAnticipation: { inline: true },
+    inlineParser: parser,
+  });
+  assert.strictEqual(codePreview.prepared.kind, "parse");
+  if (codePreview.prepared.kind !== "parse") throw new Error("expected inline-code preview");
+  assert.strictEqual(codePreview.prepared.status, "anticipated");
+  assert.strictEqual(codePreview.prepared.appended, "`");
+  assert.ok(parser.parse(codePreview.prepared.content, { cache: false }).some((node) => node.kind === "code"));
+
+  const urlSource = "[local](http://localhost:3166/$file)";
+  const urlPreview = prepareInlineStreamingContent(urlSource, { inlineParser: parser });
+  assert.strictEqual(urlPreview.kind, "parse");
+  if (urlPreview.kind !== "parse") throw new Error("expected completed link");
+  assert.strictEqual(urlPreview.status, "complete");
+  assert.ok(parser.parse(urlPreview.content, { cache: false }).some((node) => node.kind === "link"));
+
+  const literalLabelParser = new InlineParser({
+    maxCacheEntries: 0,
+    extensions: [{
+      name: "literal-dollar-label",
+      lezer: {},
+      toInline: () => undefined,
+      isLiteralLinkLabel: (label) => label.startsWith("$"),
+    }],
+  });
+  const literalLink = literalLabelParser
+    .parse("[$file](https://example.com/file)", { cache: false })
+    .find((node) => node.kind === "link");
+  assert.ok(literalLink);
+  assert.deepStrictEqual(literalLink.children.map((node) => node.kind), ["text"]);
+
+  const mathLink = parser
+    .parse("[amount $x$](https://example.com)", { cache: false })
+    .find((node) => node.kind === "link");
+  assert.ok(mathLink);
+  assert.ok(mathLink.children.some((node) => node.kind === "math-inline"));
+  const singleLabelHostParser = new InlineParser({ autolinkSingleLabelHosts: true });
+  assert.deepStrictEqual(singleLabelHostParser.parse("http://localhost:3166/dev"), [
+    {
+      kind: "link",
+      href: "http://localhost:3166/dev",
+      children: [{ kind: "text", text: "http://localhost:3166/dev" }],
+      autolink: true,
+    },
+  ]);
+
+}
+
+function testHostLookaheadBudgetOverrides(): void {
+  const longInline = `**${"x".repeat(600)}`;
+  assert.strictEqual(
+    prepareInlineStreamingContent(longInline, { formatAnticipation: { inline: true } }).kind,
+    "raw",
+  );
+  const largerScan = prepareInlineStreamingContent(longInline, {
+    formatAnticipation: { inline: true },
+    lookaheadBudgets: { maxScanChars: 768 },
+  });
+  assert.strictEqual(largerScan.kind, "parse");
+  if (largerScan.kind !== "parse") throw new Error("expected long inline preview");
+  assert.strictEqual(largerScan.status, "anticipated");
+
+  const oneNewline = "*one\ntwo";
+  assert.strictEqual(
+    prepareInlineStreamingContent(oneNewline, { formatAnticipation: { inline: true } }).kind,
+    "parse",
+  );
+  assert.strictEqual(
+    prepareInlineStreamingContent(oneNewline, {
+      formatAnticipation: { inline: true },
+      lookaheadBudgets: { maxNewlines: 0 },
+    }).kind,
+    "raw",
+  );
+}
+
 function testMathBlockNewlineBoundary() {
   const display = prepareInlineStreamingContent("$$x\nmore", { formatAnticipation: { mathBlock: true }, math: true });
   assert.strictEqual(display.kind, "parse");
@@ -312,4 +391,6 @@ testMathValidationTrace();
 testMathConvergenceBehavior();
 testDisplayCheckpointSelection();
 testStructuredMathFamiliesRemainDistinct();
+testMathScopesInInlineContexts();
+testHostLookaheadBudgetOverrides();
 console.log("inline streaming anticipation tests passed");

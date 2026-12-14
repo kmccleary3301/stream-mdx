@@ -1,4 +1,7 @@
 import { GFM, type MarkdownConfig, type MarkdownExtension, type MarkdownParser, parser as baseParser } from "@lezer/markdown";
+import { collectMathDelimiterScopes, type MathDelimiterScopes } from "./inline/math-scopes";
+import { createSingleLabelHostAutolinkExtension } from "./inline/single-label-host-autolink";
+
 import { LezerInlineConverter } from "./inline/lezer-converter";
 import { createMathExtension } from "./inline/math-extension";
 import { HtmlCommentCompatibility } from "./inline/html-extension";
@@ -78,6 +81,10 @@ export class InlineParser {
   private linkDestinations?: LinkDestinationOptions;
   private references?: LinkReferenceMap;
   private html?: HtmlOptions;
+  private activeReferences?: LinkReferenceMap;
+  private mathStructureParser?: MarkdownParser;
+  private literalMathLabel?: (label: string, href: string) => boolean;
+
   private lezerParser!: MarkdownParser;
   private converter!: LezerInlineConverter;
   private customInlineParserNames = new Set<string>();
@@ -98,6 +105,10 @@ export class InlineParser {
     if (options.extensions) {
       this.extensions.push(...options.extensions);
     }
+    if (options.autolinkSingleLabelHosts) {
+      this.extensions.push(createSingleLabelHostAutolinkExtension());
+    }
+
     if (options.syntax) {
       for (const rule of options.syntax) {
         this.syntaxRules.push(rule);
@@ -134,6 +145,39 @@ export class InlineParser {
   getReferences(): LinkReferenceMap | undefined {
     return this.references;
   }
+  /** Returns delimiter scopes for inline math while respecting literal Markdown contexts. */
+  getMathScopes(text: string): MathDelimiterScopes | null {
+    if (!text.includes("$") || !/[\[\x60<:\\]/u.test(text)) return null;
+    const parser = (this.mathStructureParser ??= this.lezerParser.configure({ remove: ["Math"] }));
+    const previousPredicate = getActiveReferencePredicate();
+    const references = this.activeReferences ?? this.references;
+    const referenceHref = (label: string): string | undefined => {
+      const key = normalizeLinkLabel(label);
+      const reference = references instanceof Map ? references.get(key) : references?.[key];
+      return reference?.href;
+    };
+    if (!previousPredicate) {
+      setActiveReferencePredicate((label: string) => referenceHref(label) !== undefined);
+    }
+    try {
+      const elements = parser.parseInline(text, 0) as unknown as MarkdownElement[];
+      return collectMathDelimiterScopes(
+        parser.nodeSet,
+        elements,
+        text,
+        this.literalMathLabel,
+        referenceHref,
+      );
+    } finally {
+      if (!previousPredicate) setActiveReferencePredicate(previousPredicate);
+    }
+  }
+
+  /** Reports the parser's configured single-dollar policy to streaming lookahead. */
+  isCurrencySafeMath(): boolean {
+    return this.mathOptions?.singleDollar === "currency-safe";
+  }
+
 
   /**
    * Start collecting reference labels attempted during inline parsing.
@@ -199,6 +243,9 @@ export class InlineParser {
   }
 
   private rebuildParser(): void {
+    this.mathStructureParser = undefined;
+    this.literalMathLabel = this.extensions.find((extension) => extension.isLiteralLinkLabel)?.isLiteralLinkLabel;
+
     const lezerConfigs: (MarkdownConfig | readonly MarkdownExtension[])[] = [
       GFM,
       FtpAutolink,
@@ -207,7 +254,8 @@ export class InlineParser {
     ];
 
     if (this.enableMath) {
-      lezerConfigs.push(createMathExtension(this.mathOptions?.singleDollar ?? "permissive"));
+      lezerConfigs.push(createMathExtension(this.mathOptions?.singleDollar ?? "permissive", this));
+
     }
     const extensionsByName: Record<string, InlineExtension> = {};
     this.customInlineParserNames.clear();
@@ -296,6 +344,9 @@ export class InlineParser {
 
     // If call-specific references provided, update converter temporarily
     const effectiveRefs = hasCustomRefs ? options.references : this.references;
+    const previousReferences = this.activeReferences;
+    this.activeReferences = effectiveRefs;
+
     const prevPredicate = getActiveReferencePredicate();
     const attemptedInThisParse = new Set<string>();
     setActiveReferencePredicate((rawLabel: string) => {
@@ -327,6 +378,7 @@ export class InlineParser {
         this.converter.setReferences(this.references);
       }
     } finally {
+      this.activeReferences = previousReferences;
       setActiveReferencePredicate(prevPredicate);
     }
     // Apply any AST plugins in registered priority order

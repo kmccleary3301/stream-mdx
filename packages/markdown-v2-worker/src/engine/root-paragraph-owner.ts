@@ -83,7 +83,7 @@ export interface RootParagraphSourceOwnerOptions {
   readonly prepareProvisionalInline?: (
     content: string,
     onAttemptedReference: (label: string) => void,
-  ) => readonly InlineNode[];
+  ) => PreparedProvisionalInline;
   readonly prepareSpanChildren?: (
     content: string,
     baseOffset: number,
@@ -144,6 +144,13 @@ interface ParagraphDraft {
   readonly sourceText?: ParagraphSourceText;
   readonly children?: readonly ParagraphSpanChildSnapshot[];
 }
+type ParagraphInlineStatus = "complete" | "anticipated" | "raw";
+
+export interface PreparedProvisionalInline {
+  readonly nodes: readonly InlineNode[];
+  readonly status: ParagraphInlineStatus;
+}
+
 const EMPTY_INLINE_NODES: readonly InlineNode[] = Object.freeze([]);
 const EMPTY_ATTEMPTED_REFERENCES: readonly string[] = Object.freeze([]);
 
@@ -224,6 +231,8 @@ export class RootParagraphSourceOwner {
   private linkReferences: readonly BlockResolvedLinkReference[] | undefined;
   private omittedRanges: readonly ParagraphSourceRange[] = EMPTY_OMITTED_RANGES;
   private cachedSnapshot: { readonly revision: number; readonly snapshot: ParagraphBlockSnapshot } | undefined;
+
+  private provisionalInlineStatus: ParagraphInlineStatus | undefined;
 
   constructor(options: RootParagraphSourceOwnerOptions) {
     const { id, generation, source, inlineParser, opening, inlineSettlement, prepareProvisionalInline, prepareSpanChildren, sourceTextReader } = options;
@@ -381,6 +390,10 @@ export class RootParagraphSourceOwner {
     for (const span of snapshot.spans) {
       for (const node of span.nodes) inline.push(node);
     }
+    const lastSpan = snapshot.spans[snapshot.spans.length - 1];
+    const inlineStatus = snapshot.state === "open" && lastSpan?.isProvisional
+      ? this.provisionalInlineStatus
+      : undefined;
     return {
       id: this.id,
       type: "paragraph",
@@ -391,6 +404,7 @@ export class RootParagraphSourceOwner {
         range: { ...snapshot.sourceRange },
         meta: {
           paragraph: snapshot,
+          ...(inlineStatus ? { inlineStatus } : {}),
           ...(snapshot.linkReferences?.length ? { linkReferences: snapshot.linkReferences.map((reference) => ({ ...reference })) } : {}),
         },
       },
@@ -994,16 +1008,19 @@ export class RootParagraphSourceOwner {
 
   private parseWithAttempts(content: string, provisional = false): { readonly nodes: InlineNode[]; readonly attemptedReferences: readonly string[] } {
     this.countInlineUnits(content.length);
+    if (provisional) this.provisionalInlineStatus = undefined;
     if (this.hasSpanContentCandidate(content)) {
       return { nodes: [], attemptedReferences: Object.freeze([]) };
     }
     const attempted = new Set<string>();
-    const nodes = provisional && this.prepareProvisionalInline
+    const prepared = provisional && this.prepareProvisionalInline
       ? this.prepareProvisionalInline(content, (label) => attempted.add(label))
-      : this.inlineParser.parse(content, {
-          cache: false,
-          onAttemptedReference: (label) => attempted.add(label),
-        });
+      : undefined;
+    if (prepared) this.provisionalInlineStatus = prepared.status;
+    const nodes = prepared?.nodes ?? this.inlineParser.parse(content, {
+      cache: false,
+      onAttemptedReference: (label) => attempted.add(label),
+    });
     return { nodes: Array.from(nodes), attemptedReferences: Object.freeze(Array.from(attempted).sort()) };
   }
 
