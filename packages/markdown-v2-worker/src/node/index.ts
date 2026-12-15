@@ -317,7 +317,6 @@ export async function compileMarkdownSnapshot(options: CompileMarkdownSnapshotOp
     let snapshot: DocumentSnapshot | null = null;
     let initialized = false;
     let generation: number | null = null;
-    let initializationPatches: Extract<WorkerOut, { type: "PATCH" }>[] = [];
     let settled = false;
     let idleTimer: NodeJS.Timeout | null = null;
     let timeoutTimer: NodeJS.Timeout | null = null;
@@ -396,24 +395,16 @@ export async function compileMarkdownSnapshot(options: CompileMarkdownSnapshotOp
             break;
           }
           try {
-            const initializedSnapshot = createInitialSnapshot(message.snapshot);
-            snapshot = initializedSnapshot;
+            snapshot = createInitialSnapshot(message.snapshot);
             generation = message.generation;
             initialized = true;
-            for (const patch of initializationPatches.splice(0)) {
-              if (patch.generation === generation) {
-                applyPatchBatch(initializedSnapshot, patch.patches);
-              }
-            }
           } catch (error) {
             fail(error);
           }
-          if (!settled) scheduleIdleFinalize();
+          scheduleIdleFinalize();
           break;
         case "PATCH":
-          if (!snapshot) {
-            initializationPatches.push(message);
-          } else if (generation === message.generation) {
+          if (snapshot && generation === message.generation) {
             applyPatchBatch(snapshot, message.patches);
             scheduleIdleFinalize();
           }
