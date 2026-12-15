@@ -1,5 +1,11 @@
 # @stream-mdx/react
 
+## 1.3.0
+
+### Minor Changes
+
+- f1b7482: `MarkdownBlocksRenderer` accepts `engines.math`, matching `StreamingMarkdown`. Snapshot and SSR renders with a synchronous math engine typeset on the first commit instead of flashing the `$tex$` fallback while KaTeX lazy-loads. A caller-provided `componentRegistry` keeps its own math engine unless `engines.math` is set.
+
 ## 1.2.2
 
 ### Patch Changes
