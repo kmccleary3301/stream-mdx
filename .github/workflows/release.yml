@@ -70,6 +70,11 @@ jobs:
           STREAM_MDX_GATES_SKIP_STYLE_SNAPSHOTS: "1"
         run: npm run release:gates
 
+      # changeset publish packs packages in parallel, and each prepack rebuild wipes its own dist,
+      # so a dependent's type build could miss a sibling's types. Build once here; publish skips prepack.
+      - name: Build packages for publish
+        run: npm run build:packages && npm -w @stream-mdx/worker run build:hosted
+
       - name: Create release PR or publish
         uses: changesets/action@v1
         with:
@@ -78,3 +83,4 @@ jobs:
           publish: npm run changeset:publish
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_IGNORE_SCRIPTS: "true"
