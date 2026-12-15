@@ -3,6 +3,8 @@ import type { Block, DiffBlock } from "@stream-mdx/core";
 import { JSDOM } from "jsdom";
 import React from "react";
 import { createRoot } from "react-dom/client";
+import { flushSync } from "react-dom";
+import { MarkdownBlocksRenderer } from "../src/renderer/blocks-renderer";
 import { MarkdownRenderer } from "../src/renderer";
 import { ComponentRegistry } from "../src/components";
 import type { InlineNodeViewProps } from "../src/types";
@@ -324,6 +326,50 @@ async function testMathEngineReplacement(): Promise<void> {
   }
 }
 
+async function testBlocksRendererMathEngine(): Promise<void> {
+  const window = await setupDom();
+  const container = window.document.getElementById("root");
+  assert.ok(container);
+  const result = await compileMarkdownSnapshotDirect({
+    text: "Energy $E = mc^2$.\n\n$$\\int x dx$$",
+  });
+  const engineFor = (label: string) => ({
+    id: `blocks-${label}`,
+    render: (tex: string, { displayMode }: { displayMode: boolean }) =>
+      React.createElement("span", { className: `${label}-${displayMode ? "display" : "inline"}` }, `[${label}: ${tex}]`),
+  });
+  const first = engineFor("first");
+  const second = engineFor("second");
+  const root = createRoot(container);
+  try {
+    // A synchronous engine must typeset on the first commit, with no `$tex$` loading fallback.
+    flushSync(() => {
+      root.render(React.createElement(MarkdownBlocksRenderer, { blocks: result.blocks, engines: { math: first } }));
+    });
+    assert.strictEqual(container.querySelector(".first-inline")?.textContent, "[first: E = mc^2]");
+    assert.strictEqual(container.querySelector(".first-display")?.textContent, "[first: \\int x dx]");
+    assert.ok(!container.textContent?.includes("$E = mc^2$"), "engine output must replace the KaTeX loading fallback");
+
+    flushSync(() => {
+      root.render(React.createElement(MarkdownBlocksRenderer, { blocks: result.blocks, engines: { math: second } }));
+    });
+    assert.strictEqual(container.querySelector(".first-inline"), null, "swapping the engine prop rerenders mounted blocks");
+    assert.strictEqual(container.querySelector(".second-inline")?.textContent, "[second: E = mc^2]");
+
+    // Fresh mount (new key): a caller registry's own engine survives `engines` without `math`.
+    const registry = new ComponentRegistry({ engines: { math: first } });
+    flushSync(() => {
+      root.render(
+        React.createElement(MarkdownBlocksRenderer, { key: "caller", blocks: result.blocks, componentRegistry: registry, engines: {} }),
+      );
+    });
+    assert.strictEqual(registry.getMathEngine(), first, "engines without math must keep the registry's own math engine");
+    assert.strictEqual(container.querySelector(".first-inline")?.textContent, "[first: E = mc^2]");
+  } finally {
+    root.unmount();
+  }
+}
+
 
 async function testArtifactFencesRemainInertByDefault(): Promise<void> {
   const window = await setupDom();
@@ -372,4 +418,5 @@ await testDiffRendererRowsAndTokens();
 await testKaTeXMathPresentations();
 await testArtifactFencesRemainInertByDefault();
 await testMathEngineReplacement();
+await testBlocksRendererMathEngine();
 console.log("Code renderers, diff, custom fence, and math tests passed successfully.");

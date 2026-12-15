@@ -1429,6 +1429,10 @@ export class ComponentRegistry {
   getMathEngine(): MathEngine | undefined {
     return this.mathEngine;
   }
+  setMathEngine(engine?: MathEngine): void {
+    this.mathEngine = engine;
+  }
+
   setMermaidEngine(engine?: MermaidEngine): void {
     this.mermaidEngine = engine;
   }

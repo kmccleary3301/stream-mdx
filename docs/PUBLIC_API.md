@@ -727,9 +727,11 @@ const mathEngine: MathEngine = {
 };
 
 <StreamingMarkdown engines={{ math: mathEngine }} />;
+// Snapshot/SSR rendering takes the same engine:
+<MarkdownBlocksRenderer blocks={blocks} engines={{ math: mathEngine }} />;
 ```
 
-`MathEngine.render` runs synchronously on the main thread and must be safe during server rendering. A presentation at `components["inline:math"]` receives engine output as its children for both inline and display math; it owns only the view or wrapper and does not render TeX a second time. Omitting `engines.math` keeps KaTeX.
+`MathEngine.render` runs synchronously on the main thread and must be safe during server rendering. A presentation at `components["inline:math"]` receives engine output as its children for both inline and display math; it owns only the view or wrapper and does not render TeX a second time. Omitting `engines.math` keeps KaTeX, which loads lazily on the client and shows the `$tex$` source until it is ready; a synchronous engine typesets on the first render.
 ## 3.5) Element Filtering and Autolink Protocols
 
 StreamMDX mirrors Streamdown / react-markdown element filtering semantics:
