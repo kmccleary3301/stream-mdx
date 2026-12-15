@@ -4,7 +4,15 @@ import React, { useMemo, useRef } from "react";
 import { PATCH_ROOT_ID } from "@stream-mdx/core";
 import { ComponentRegistry } from "../components";
 import type { ContentComponentsMap } from "../components/content-components";
-import type { AnimatedProp, ControlsComponentProps, ControlsConfig, ElementFilterOptions, MermaidEngine, NodePresentations } from "../types";
+import type {
+  AnimatedProp,
+  ControlsComponentProps,
+  ControlsConfig,
+  ElementFilterOptions,
+  MathEngine,
+  MermaidEngine,
+  NodePresentations,
+} from "../types";
 import { RenderConfigVersionContext, useRendererChildren } from "./hooks";
 import { BlockNodeRenderer } from "./node-views";
 import { createRendererStore, type RendererStore } from "./store";
@@ -26,7 +34,7 @@ export interface MarkdownBlocksRendererProps extends ElementFilterOptions {
   animated?: AnimatedProp;
   statusMessage?: string;
   contentComponents?: ContentComponentsMap;
-  engines?: { mermaid?: MermaidEngine };
+  engines?: { math?: MathEngine; mermaid?: MermaidEngine };
 }
 
 interface AppliedRenderConfig {
@@ -37,6 +45,7 @@ interface AppliedRenderConfig {
   controlsComponent?: React.ComponentType<ControlsComponentProps>;
   animated?: AnimatedProp;
   contentComponents?: ContentComponentsMap;
+  mathEngine?: MathEngine;
   mermaidEngine?: MermaidEngine;
   version: number;
 }
@@ -98,6 +107,10 @@ export const MarkdownBlocksRenderer = React.memo<MarkdownBlocksRendererProps>(
       if (contentComponents !== undefined || previous.contentComponents !== undefined) {
         reg.setContentComponents(contentComponents);
       }
+      const mathEngine = engines?.math;
+      if (mathEngine !== undefined || previous.mathEngine !== undefined) {
+        reg.setMathEngine(mathEngine);
+      }
       const mermaidEngine = engines?.mermaid;
       if (engines !== undefined || previous.mermaidEngine !== undefined) {
         reg.setMermaidEngine(mermaidEngine);
@@ -111,10 +124,11 @@ export const MarkdownBlocksRenderer = React.memo<MarkdownBlocksRendererProps>(
         !samePlainConfig(controls, previous.controls) ||
         !samePlainConfig(animated, previous.animated) ||
         contentComponents !== previous.contentComponents ||
+        mathEngine !== previous.mathEngine ||
         mermaidEngine !== previous.mermaidEngine;
       const version = changed ? previous.version + 1 : previous.version;
       applied.current = {
-        components, urlTransform, filters, controls, controlsComponent, animated, contentComponents, mermaidEngine, version,
+        components, urlTransform, filters, controls, controlsComponent, animated, contentComponents, mathEngine, mermaidEngine, version,
       };
       return { registry: reg, version };
     }, [
@@ -130,6 +144,7 @@ export const MarkdownBlocksRenderer = React.memo<MarkdownBlocksRendererProps>(
       controlsComponent,
       animated,
       contentComponents,
+      engines?.math,
       engines?.mermaid,
     ]);
     const effectiveStore = useMemo(() => {
