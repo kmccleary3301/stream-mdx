@@ -1,6 +1,6 @@
 {
   "name": "@stream-mdx/worker",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Worker client utilities and shared worker helpers for the Streaming Markdown V2 pipeline",
   "license": "MIT",
   "repository": {

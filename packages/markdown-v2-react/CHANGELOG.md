@@ -1,5 +1,12 @@
 # @stream-mdx/react
 
+## 1.2.2
+
+### Patch Changes
+
+- Updated dependencies [de4cb92]
+  - @stream-mdx/worker@1.2.2
+
 ## 1.2.1
 
 ### Patch Changes
