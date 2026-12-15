@@ -16,7 +16,6 @@ import {
   downloadFile,
   inlineToPlainText,
   renderInlineNodes,
-  renderParagraphMixedSegments,
   resolveTableControls,
   tableToCsv,
   tableToTsv,
@@ -740,8 +739,6 @@ const ParagraphBlockView: React.FC<{
 
   const includesTrustedMdx = hasTrustedMdxInline(block.payload.inline ?? []);
   const inlineComponents = registry.getInlineComponents();
-  const htmlElements = registry.getHtmlElements();
-  const literalTagContent = registry.getLiteralTagContent();
   const renderFilteredParagraph = (
     nativeView: React.ReactNode,
     renderChildren: () => React.ReactNode,
@@ -851,7 +848,7 @@ const ParagraphBlockView: React.FC<{
       if (typeof __STREAM_MDX_COUNTERS__ !== "undefined" && __STREAM_MDX_COUNTERS__) {
         recordViewRecords(store, segments.length);
       }
-      const structured = renderParagraphMixedSegments(segments, inlineComponents, DEFAULT_INLINE_HTML_RENDERERS, htmlElements, literalTagContent, registry.getUrlTransform());
+      const structured = registry.renderParagraphSegments(segments, registry.getRenderInlineContext(block.isFinalized, block.id, captureNodeSourceGuard(store, block.id)));
       if (structured.length === 1) {
         const [single] = structured;
         return renderPresentation(single);
@@ -873,7 +870,7 @@ const ParagraphBlockView: React.FC<{
         if (typeof __STREAM_MDX_COUNTERS__ !== "undefined" && __STREAM_MDX_COUNTERS__) {
           recordViewRecords(store, derivedSegments.length + inlineNodes.length);
         }
-        const structured = renderParagraphMixedSegments(derivedSegments, inlineComponents, DEFAULT_INLINE_HTML_RENDERERS, htmlElements, literalTagContent, registry.getUrlTransform());
+        const structured = registry.renderParagraphSegments(derivedSegments, registry.getRenderInlineContext(block.isFinalized, block.id, captureNodeSourceGuard(store, block.id)));
         if (structured.length === 1) {
           const [single] = structured;
           return renderPresentation(single);
@@ -917,7 +914,7 @@ const ParagraphBlockView: React.FC<{
     if (typeof __STREAM_MDX_COUNTERS__ !== "undefined" && __STREAM_MDX_COUNTERS__) {
       recordViewRecords(store, segments.length);
     }
-    const structured = renderParagraphMixedSegments(segments, inlineComponents, DEFAULT_INLINE_HTML_RENDERERS, htmlElements, literalTagContent);
+    const structured = registry.renderParagraphSegments(segments, registry.getRenderInlineContext(block.isFinalized, block.id, captureNodeSourceGuard(store, block.id)));
     if (structured.length === 1) {
       const [single] = structured;
       return renderPresentation(single);
@@ -938,7 +935,7 @@ const ParagraphBlockView: React.FC<{
     if (typeof __STREAM_MDX_COUNTERS__ !== "undefined" && __STREAM_MDX_COUNTERS__) {
       recordViewRecords(store, derivedSegments.length + inlineNodes.length);
     }
-    const structured = renderParagraphMixedSegments(derivedSegments, inlineComponents, DEFAULT_INLINE_HTML_RENDERERS, htmlElements, literalTagContent, registry.getUrlTransform());
+    const structured = registry.renderParagraphSegments(derivedSegments, registry.getRenderInlineContext(block.isFinalized, block.id, captureNodeSourceGuard(store, block.id)));
     if (structured.length === 1) {
       const [single] = structured;
       return renderPresentation(single);

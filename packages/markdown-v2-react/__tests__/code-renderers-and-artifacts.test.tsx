@@ -370,6 +370,43 @@ async function testBlocksRendererMathEngine(): Promise<void> {
   }
 }
 
+async function testMixedParagraphMathUsesRegistry(): Promise<void> {
+  const window = await setupDom();
+  const container = window.document.getElementById("root");
+  assert.ok(container);
+  // Blocks without managed paragraph state (other producers, caches) render display math
+  // inside a paragraph through the segment path, which must keep the registry's engine.
+  const result = await compileMarkdownSnapshotDirect({ text: "Inline $x^2$ and legacy $$y^2$$ costs." });
+  const blocks = result.blocks.map((block) => {
+    const { paragraph: _managed, ...meta } = block.payload.meta ?? {};
+    return { ...block, payload: { ...block.payload, meta } };
+  });
+  const engine = {
+    id: "mixed-engine",
+    render: (tex: string, { displayMode }: { displayMode: boolean }) =>
+      React.createElement("span", { className: displayMode ? "engine-display" : "engine-inline" }, tex),
+  };
+  const wrapper = ({ children }: { children?: React.ReactNode }) =>
+    React.createElement("span", { className: "math-presentation" }, children);
+  const root = createRoot(container);
+  try {
+    flushSync(() => {
+      root.render(
+        React.createElement(MarkdownBlocksRenderer, {
+          blocks,
+          engines: { math: engine },
+          components: { "inline:math": { wrapper } },
+        }),
+      );
+    });
+    assert.strictEqual(container.querySelector(".math-presentation .engine-inline")?.textContent, "x^2", container.innerHTML);
+    assert.strictEqual(container.querySelector(".math-presentation .engine-display")?.textContent, "y^2", container.innerHTML);
+    assert.ok(!container.textContent?.includes("$x^2$"), "mixed paragraphs must not fall back to raw TeX");
+  } finally {
+    root.unmount();
+  }
+}
+
 
 async function testArtifactFencesRemainInertByDefault(): Promise<void> {
   const window = await setupDom();
@@ -419,4 +456,5 @@ await testKaTeXMathPresentations();
 await testArtifactFencesRemainInertByDefault();
 await testMathEngineReplacement();
 await testBlocksRendererMathEngine();
+await testMixedParagraphMathUsesRegistry();
 console.log("Code renderers, diff, custom fence, and math tests passed successfully.");
