@@ -2496,7 +2496,7 @@ export class MarkdownEngine {
         requestedThemes,
       );
       for (const error of themeErrors) {
-        this.reportError(error, "INIT", { theme: requestedThemes });
+        this.reportError(error, "INIT", { theme: requestedThemes, terminal: false });
       }
       this.codeThemes = resolvedThemes;
     }

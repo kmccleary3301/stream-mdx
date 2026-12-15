@@ -86,7 +86,7 @@ let activeQueue: WorkerOut[] | null = null;
 let compileChain: Promise<void> = Promise.resolve();
 
 function withCompileLock<T>(fn: () => Promise<T>): Promise<T> {
-  let resolveChain!: () => void;
+  let resolveChain = () => {};
   const next = new Promise<void>((resolve) => {
     resolveChain = resolve;
   });
@@ -142,27 +142,29 @@ async function dispatchWorkerMessage(
     const task = scope.onmessage ? scope.onmessage({ data: message } as MessageEvent<WorkerIn>) : undefined;
     const awaited = isPromiseLike(task) ? task.then(() => undefined) : Promise.resolve();
     await withTimeout(awaited, timeoutMs, `[stream-mdx] direct compile timed out during ${message.type}`);
-    await waitForQueueSettle(queue);
     return queue;
   } finally {
     activeQueue = null;
   }
 }
 
-async function waitForQueueSettle(queue: WorkerOut[], maxWaitMs = 64): Promise<void> {
-  const start = Date.now();
-  let lastLength = queue.length;
-  let idleTicks = 0;
-  while (Date.now() - start < maxWaitMs) {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    if (queue.length === lastLength) {
-      idleTicks += 1;
-    } else {
-      lastLength = queue.length;
-      idleTicks = 0;
-    }
-    if (idleTicks >= 2) return;
-  }
+/**
+ * One compile's channel to a worker. `send` resolves on the request's terminal message; anything
+ * posted after it (INIT's trailing TOC patch) is returned by the next `send` or by `drain`.
+ */
+interface DispatchSession {
+  send(message: WorkerIn, timeoutMs: number): Promise<WorkerOut[]>;
+  drain(): WorkerOut[];
+  close(): void;
+}
+
+function openInProcessSession(loadScope: () => Promise<InlineWorkerScope>): DispatchSession {
+  return {
+    // The engine posts synchronously inside the awaited message task, so nothing trails it.
+    send: async (message, timeoutMs) => await dispatchWorkerMessage(await loadScope(), message, timeoutMs),
+    drain: () => [],
+    close: () => undefined,
+  };
 }
 
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
@@ -320,130 +322,145 @@ function sanitizeCacheKey(value: string): string {
  */
 async function compileMarkdownSnapshotWithDispatch(
   options: CompileMarkdownSnapshotDirectOptions,
-  dispatch: (message: WorkerIn, timeoutMs: number) => Promise<WorkerOut[]>,
+  openSession: () => DispatchSession,
 ): Promise<CompileMarkdownSnapshotDirectResult> {
   return await withCompileLock(async () => {
-    const { text, init, hashSalt, cache, timeoutMs = 30_000, settleMs = 50, finalize = true } = options;
-    const { hash, contentHash, configHash } = await buildHashes(text, init, hashSalt);
-    const cacheKey = cache?.key ?? hash;
-    const cachePath = await resolveCachePath(cache, cacheKey);
-    if (cachePath) {
-      const cached = await readSnapshotCache(cachePath, hash);
-      if (cached) {
-        const snapshot = createInitialSnapshot(cached.blocks);
-        return {
-          blocks: snapshot.getBlocks(),
-          snapshot,
-          artifact: cached,
-          fromCache: true,
-        };
-      }
+    const session = openSession();
+    try {
+      return await compileWithSession(options, session);
+    } finally {
+      session.close();
     }
-    const initMessages = await dispatch(
-      {
-        type: "INIT",
-        schemaVersion: STREAM_MDX_SCHEMA_VERSION,
-        initialContent: text,
-        ...(init?.prewarmLangs === undefined ? {} : { prewarmLangs: init.prewarmLangs }),
-        ...(init?.docPlugins === undefined ? {} : { docPlugins: init.docPlugins }),
-        ...(init?.contentPolicy === undefined ? {} : { contentPolicy: init.contentPolicy }),
-        ...(init?.contentComponents === undefined ? {} : { contentComponents: init.contentComponents }),
-        ...(init?.themes === undefined ? {} : { themes: init.themes }),
-        ...(init?.syntax === undefined ? {} : { syntax: init.syntax }),
-        ...(init?.html === undefined ? {} : { html: init.html }),
-        ...(init?.mathOptions === undefined ? {} : { mathOptions: init.mathOptions }),
-        ...(init?.linkDestinations === undefined ? {} : { linkDestinations: init.linkDestinations }),
-        ...(init?.highlightEngine === undefined ? {} : { highlightEngine: init.highlightEngine }),
-        ...(init?.extensionId === undefined ? {} : { extensionId: init.extensionId }),
-      },
-      timeoutMs,
-    );
-    const initError = firstWorkerError(initMessages);
-    if (initError) {
-      throw new Error(initError);
-    }
+  });
+}
 
-    const initialized = initMessages.find((message): message is Extract<WorkerOut, { type: "INITIALIZED" }> => message.type === "INITIALIZED");
-    if (!initialized) {
-      throw new Error("[stream-mdx] direct compile failed: worker did not emit INITIALIZED.");
+async function compileWithSession(
+  options: CompileMarkdownSnapshotDirectOptions,
+  session: DispatchSession,
+): Promise<CompileMarkdownSnapshotDirectResult> {
+  const { text, init, hashSalt, cache, timeoutMs = 30_000, settleMs = 50, finalize = true } = options;
+  const { hash, contentHash, configHash } = await buildHashes(text, init, hashSalt);
+  const cacheKey = cache?.key ?? hash;
+  const cachePath = await resolveCachePath(cache, cacheKey);
+  if (cachePath) {
+    const cached = await readSnapshotCache(cachePath, hash);
+    if (cached) {
+      const snapshot = createInitialSnapshot(cached.blocks);
+      return {
+        blocks: snapshot.getBlocks(),
+        snapshot,
+        artifact: cached,
+        fromCache: true,
+      };
     }
+  }
+  const initMessages = await session.send(
+    {
+      type: "INIT",
+      schemaVersion: STREAM_MDX_SCHEMA_VERSION,
+      initialContent: text,
+      ...(init?.prewarmLangs === undefined ? {} : { prewarmLangs: init.prewarmLangs }),
+      ...(init?.docPlugins === undefined ? {} : { docPlugins: init.docPlugins }),
+      ...(init?.contentPolicy === undefined ? {} : { contentPolicy: init.contentPolicy }),
+      ...(init?.contentComponents === undefined ? {} : { contentComponents: init.contentComponents }),
+      ...(init?.themes === undefined ? {} : { themes: init.themes }),
+      ...(init?.syntax === undefined ? {} : { syntax: init.syntax }),
+      ...(init?.html === undefined ? {} : { html: init.html }),
+      ...(init?.mathOptions === undefined ? {} : { mathOptions: init.mathOptions }),
+      ...(init?.linkDestinations === undefined ? {} : { linkDestinations: init.linkDestinations }),
+      ...(init?.highlightEngine === undefined ? {} : { highlightEngine: init.highlightEngine }),
+      ...(init?.extensionId === undefined ? {} : { extensionId: init.extensionId }),
+    },
+    timeoutMs,
+  );
+  const initError = firstWorkerError(initMessages);
+  if (initError) {
+    throw new Error(initError);
+  }
 
+  const initialized = initMessages.find((message): message is Extract<WorkerOut, { type: "INITIALIZED" }> => message.type === "INITIALIZED");
+  if (!initialized) {
+    throw new Error("[stream-mdx] direct compile failed: worker did not emit INITIALIZED.");
+  }
+
+  if (
+    initialized.schemaVersion !== STREAM_MDX_SCHEMA_VERSION ||
+    !Number.isSafeInteger(initialized.generation) ||
+    initialized.generation < 0 ||
+    initialized.snapshot.inputSource?.generation !== initialized.generation ||
+    typeof initialized.snapshot.inputSource?.raw !== "string"
+  ) {
+    throw new Error("Incompatible worker initialization: canonical input baseline is missing or invalid");
+  }
+  const snapshot = createInitialSnapshot(initialized.snapshot);
+  for (const patch of extractPatches(initMessages, initialized.generation)) {
+    applyPatchBatch(snapshot, patch.patches);
+  }
+
+  if (finalize) {
+    const finalizeMessages = await session.send({ type: "FINALIZE" }, timeoutMs);
+    const finalizeError = firstWorkerError(finalizeMessages);
+    if (finalizeError) {
+      throw new Error(finalizeError);
+    }
     if (
-      initialized.schemaVersion !== STREAM_MDX_SCHEMA_VERSION ||
-      !Number.isSafeInteger(initialized.generation) ||
-      initialized.generation < 0 ||
-      initialized.snapshot.inputSource?.generation !== initialized.generation ||
-      typeof initialized.snapshot.inputSource?.raw !== "string"
+      !finalizeMessages.some(
+        (message) => message.type === "FINALIZED" && message.generation === initialized.generation,
+      )
     ) {
-      throw new Error("Incompatible worker initialization: canonical input baseline is missing or invalid");
+      throw new Error("The direct compile worker did not finalize the initialized document generation.");
     }
-    const snapshot = createInitialSnapshot(initialized.snapshot);
-    for (const patch of extractPatches(initMessages, initialized.generation)) {
+    for (const patch of extractPatches(finalizeMessages, initialized.generation)) {
       applyPatchBatch(snapshot, patch.patches);
     }
-
-    if (finalize) {
-      const finalizeMessages = await dispatch({ type: "FINALIZE" }, timeoutMs);
-      const finalizeError = firstWorkerError(finalizeMessages);
-      if (finalizeError) {
-        throw new Error(finalizeError);
-      }
-      if (
-        !finalizeMessages.some(
-          (message) => message.type === "FINALIZED" && message.generation === initialized.generation,
-        )
-      ) {
-        throw new Error("The direct compile worker did not finalize the initialized document generation.");
-      }
-      for (const patch of extractPatches(finalizeMessages, initialized.generation)) {
-        applyPatchBatch(snapshot, patch.patches);
-      }
-    } else {
-      await new Promise((resolve) => setTimeout(resolve, settleMs));
+  } else {
+    await new Promise((resolve) => setTimeout(resolve, settleMs));
+    for (const patch of extractPatches(session.drain(), initialized.generation)) {
+      applyPatchBatch(snapshot, patch.patches);
     }
+  }
 
-    const artifact: SnapshotArtifactV1 = {
-      version: 1,
-      schemaId: "streammdx.snapshot.v1",
-      createdAt: new Date().toISOString(),
-      hash,
-      contentHash,
-      configHash,
-      hashSalt: hashSalt ?? undefined,
-      blocks: snapshot.getBlocks(),
-      tocHeadings: (() => {
-        const root = snapshot.nodes.get(PATCH_ROOT_ID);
-        const maybe = root?.props?.tocHeadings;
-        return Array.isArray(maybe) ? (maybe as TocHeading[]) : undefined;
-      })(),
-      init: init
-        ? {
-            ...(init.docPlugins === undefined ? {} : { docPlugins: init.docPlugins }),
-            ...(init.contentPolicy === undefined ? {} : { contentPolicy: init.contentPolicy }),
-            ...(init.contentComponents === undefined ? {} : { contentComponents: init.contentComponents }),
-            ...(init.prewarmLangs === undefined ? {} : { prewarmLangs: init.prewarmLangs }),
-            ...(init.themes === undefined ? {} : { themes: init.themes }),
-            ...(init.syntax === undefined ? {} : { syntax: init.syntax }),
-            ...(init.html === undefined ? {} : { html: init.html }),
-            ...(init.mathOptions === undefined ? {} : { mathOptions: init.mathOptions }),
-            ...(init.linkDestinations === undefined ? {} : { linkDestinations: init.linkDestinations }),
-            ...(init.highlightEngine === undefined ? {} : { highlightEngine: init.highlightEngine }),
-            ...(init.extensionId === undefined ? {} : { extensionId: init.extensionId }),
-          }
-        : undefined,
-    };
+  const artifact: SnapshotArtifactV1 = {
+    version: 1,
+    schemaId: "streammdx.snapshot.v1",
+    createdAt: new Date().toISOString(),
+    hash,
+    contentHash,
+    configHash,
+    hashSalt: hashSalt ?? undefined,
+    blocks: snapshot.getBlocks(),
+    tocHeadings: (() => {
+      const root = snapshot.nodes.get(PATCH_ROOT_ID);
+      const maybe = root?.props?.tocHeadings;
+      return Array.isArray(maybe) ? (maybe as TocHeading[]) : undefined;
+    })(),
+    init: init
+      ? {
+          ...(init.docPlugins === undefined ? {} : { docPlugins: init.docPlugins }),
+          ...(init.contentPolicy === undefined ? {} : { contentPolicy: init.contentPolicy }),
+          ...(init.contentComponents === undefined ? {} : { contentComponents: init.contentComponents }),
+          ...(init.prewarmLangs === undefined ? {} : { prewarmLangs: init.prewarmLangs }),
+          ...(init.themes === undefined ? {} : { themes: init.themes }),
+          ...(init.syntax === undefined ? {} : { syntax: init.syntax }),
+          ...(init.html === undefined ? {} : { html: init.html }),
+          ...(init.mathOptions === undefined ? {} : { mathOptions: init.mathOptions }),
+          ...(init.linkDestinations === undefined ? {} : { linkDestinations: init.linkDestinations }),
+          ...(init.highlightEngine === undefined ? {} : { highlightEngine: init.highlightEngine }),
+          ...(init.extensionId === undefined ? {} : { extensionId: init.extensionId }),
+        }
+      : undefined,
+  };
 
-    if (cachePath && !cache?.readOnly) {
-      await writeSnapshotCache(cachePath, artifact);
-    }
+  if (cachePath && !cache?.readOnly) {
+    await writeSnapshotCache(cachePath, artifact);
+  }
 
-    return {
-      blocks: snapshot.getBlocks(),
-      snapshot,
-      artifact,
-      fromCache: false,
-    };
-  });
+  return {
+    blocks: snapshot.getBlocks(),
+    snapshot,
+    artifact,
+    fromCache: false,
+  };
 }
 
 export async function compileMarkdownSnapshotDirect(
@@ -452,10 +469,9 @@ export async function compileMarkdownSnapshotDirect(
   if (options.init?.extensionId !== undefined) {
     throw new Error("compileMarkdownSnapshotDirect does not accept extension identities; use createMarkdownSnapshotCompiler.");
   }
-  return compileMarkdownSnapshotWithDispatch(options, async (message, timeoutMs) => {
-    const scope = await ensureWorkerRuntimeLoaded();
-    return await dispatchWorkerMessage(scope, message, timeoutMs);
-  });
+  return compileMarkdownSnapshotWithDispatch(options, () =>
+    openInProcessSession(() => ensureWorkerRuntimeLoaded()),
+  );
 }
 
 export interface CreateMarkdownSnapshotCompilerOptions {
@@ -478,12 +494,9 @@ export function createMarkdownSnapshotCompiler(
     throw new RangeError("maxQueueSize must be a positive safe integer.");
   }
   let pending = 0;
-  const dispatch = worker
-    ? (message: WorkerIn, timeoutMs: number) => dispatchHostWorkerMessage(worker, message, timeoutMs)
-    : async (message: WorkerIn, timeoutMs: number) => {
-        const scope = await ensureWorkerRuntimeLoaded(extensions, extensionId);
-        return await dispatchWorkerMessage(scope, message, timeoutMs);
-      };
+  const openSession = worker
+    ? () => openHostWorkerSession(worker)
+    : () => openInProcessSession(() => ensureWorkerRuntimeLoaded(extensions, extensionId));
   return {
     compile(compileOptions) {
       if (pending >= maxQueueSize) {
@@ -491,45 +504,61 @@ export function createMarkdownSnapshotCompiler(
       }
       pending += 1;
       const init = { ...(compileOptions.init ?? {}), extensionId };
-      return compileMarkdownSnapshotWithDispatch({ ...compileOptions, init }, dispatch).finally(() => {
+      return compileMarkdownSnapshotWithDispatch({ ...compileOptions, init }, openSession).finally(() => {
         pending -= 1;
       });
     },
   };
 }
 
-async function dispatchHostWorkerMessage(
-  worker: Worker,
-  message: WorkerIn,
-  timeoutMs: number,
-): Promise<WorkerOut[]> {
-  const queue: WorkerOut[] = [];
-  const expectedType = message.type === "INIT" ? "INITIALIZED" : "FINALIZED";
-  let resolveResponse!: () => void;
-  const response = new Promise<void>((resolve) => {
-    resolveResponse = resolve;
-  });
-  const onMessage = (event: MessageEvent<WorkerOut>) => {
-    queue.push(event.data);
-    if (event.data.type === "ERROR" || event.data.type === expectedType) resolveResponse();
+// One listener spans the whole compile: the worker answers in FIFO order, so INIT's trailing
+// patches arrive before FINALIZED instead of being dropped between requests.
+function openHostWorkerSession(worker: Worker): DispatchSession {
+  const received: WorkerOut[] = [];
+  let pending: { expectedType: "INITIALIZED" | "FINALIZED"; resolve: () => void } | undefined;
+  const settle = () => {
+    const current = pending;
+    pending = undefined;
+    current?.resolve();
   };
+  const onMessage = (event: MessageEvent<WorkerOut>) => {
+    received.push(event.data);
+    if (
+      event.data.type === pending?.expectedType ||
+      (event.data.type === "ERROR" && event.data.meta?.terminal !== false)
+    ) {
+      settle();
+    }
+  };
+  let phase: WorkerIn["type"] = "INIT";
   const onError = (event: ErrorEvent) => {
-    queue.push({
+    received.push({
       type: "ERROR",
-      phase: message.type,
+      phase,
       error: { name: "WorkerError", message: event.message || "Host markdown worker failed." },
-    } as WorkerOut);
-    resolveResponse();
+    });
+    settle();
   };
   worker.addEventListener("message", onMessage);
   worker.addEventListener("error", onError);
-  try {
-    worker.postMessage(message);
-    await withTimeout(response, timeoutMs, `[stream-mdx] snapshot compile timed out during ${message.type}`);
-    await waitForQueueSettle(queue);
-    return queue;
-  } finally {
-    worker.removeEventListener("message", onMessage);
-    worker.removeEventListener("error", onError);
-  }
+  return {
+    async send(message, timeoutMs) {
+      phase = message.type;
+      const response = new Promise<void>((resolve) => {
+        pending = { expectedType: message.type === "INIT" ? "INITIALIZED" : "FINALIZED", resolve };
+      });
+      worker.postMessage(message);
+      try {
+        await withTimeout(response, timeoutMs, `[stream-mdx] snapshot compile timed out during ${message.type}`);
+      } finally {
+        pending = undefined;
+      }
+      return received.splice(0);
+    },
+    drain: () => received.splice(0),
+    close() {
+      worker.removeEventListener("message", onMessage);
+      worker.removeEventListener("error", onError);
+    },
+  };
 }

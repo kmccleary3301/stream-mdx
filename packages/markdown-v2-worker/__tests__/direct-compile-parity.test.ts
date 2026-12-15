@@ -8,7 +8,11 @@ import { fileURLToPath } from "node:url";
 
 import { compileMarkdownSnapshotDirect } from "../src/direct-compile";
 import { compileMarkdownSnapshot } from "../src/node/index";
-import { compileMarkdownSnapshotDirect as compilePublicDirect } from "@stream-mdx/worker/direct";
+import {
+  compileMarkdownSnapshotDirect as compilePublicDirect,
+  createMarkdownSnapshotCompiler,
+} from "@stream-mdx/worker/direct";
+import { createInlineEngineWorker } from "../src/engine/transport";
 import { createWorkerHarness } from "./worker-test-harness";
 import { projectConsumerBlocks } from "./consumer-block-projection";
 
@@ -73,6 +77,34 @@ async function runDirectCompileParityTest(): Promise<void> {
   assert.deepStrictEqual(JSON.parse(JSON.stringify(nodeResult.artifact)).init, init, "Serialized Node artifacts must retain themes, syntax rules and HTML policy");
 }
 
+async function runHostWorkerCompletionWithFrozenTimersTest(): Promise<void> {
+  const extensionId = "host-worker-frozen-timers";
+  const worker = createInlineEngineWorker({ extensionId });
+  const compiler = createMarkdownSnapshotCompiler({ extensionId, worker });
+  const originalSetTimeout = globalThis.setTimeout;
+  const originalClearTimeout = globalThis.clearTimeout;
+  let watchdog: NodeJS.Timeout | undefined;
+  try {
+    Reflect.set(globalThis, "setTimeout", () => undefined);
+    const deadline = new Promise<never>((_, reject) => {
+      watchdog = originalSetTimeout(
+        () => reject(new Error("Host-worker snapshot compilation relied on a macrotask timer.")),
+        2_000,
+      );
+    });
+    const result = await Promise.race([
+      compiler.compile({ text: "# Host worker completion" }),
+      deadline,
+    ]);
+    assert.strictEqual(result.artifact.tocHeadings?.length, 1, "host-worker completion must retain the initial TOC patch");
+  } finally {
+    Reflect.set(globalThis, "setTimeout", originalSetTimeout);
+    if (watchdog !== undefined) originalClearTimeout(watchdog);
+    worker.terminate();
+  }
+}
+
+
 function resolveTestWorkerBundle(): string {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const pkgRoot = path.resolve(here, "..");
@@ -110,5 +142,6 @@ async function runDirectTransportIsolationTest(): Promise<void> {
 }
 
 await runDirectCompileParityTest();
+await runHostWorkerCompletionWithFrozenTimersTest();
 await runDirectTransportIsolationTest();
 console.log("direct compile parity test passed");
