@@ -1,6 +1,6 @@
 {
   "name": "@stream-mdx/react",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "React renderer, scheduler, and worker wiring for the Streaming Markdown V2 pipeline",
   "license": "MIT",
   "repository": {
@@ -119,7 +119,7 @@
   "dependencies": {
     "@stream-mdx/core": "1.2.1",
     "@stream-mdx/protocol": "1.0.3",
-    "@stream-mdx/worker": "1.2.1"
+    "@stream-mdx/worker": "1.2.2"
   },
   "devDependencies": {
     "@lezer/lr": "^1.4.2",
