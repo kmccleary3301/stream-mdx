@@ -1,5 +1,11 @@
 # @stream-mdx/react
 
+## 1.3.1
+
+### Patch Changes
+
+- 6f5a0c2: Paragraphs rendered through mixed segments (display math inside a paragraph, HTML/MDX-mixed paragraphs, and blocks without managed paragraph state) now use the component registry, so `engines.math`, node presentations, element filters, animation context and `urlTransform` apply there as they do elsewhere. Previously these paragraphs fell back to the default KaTeX components and skipped presentations.
+
 ## 1.3.0
 
 ### Minor Changes
