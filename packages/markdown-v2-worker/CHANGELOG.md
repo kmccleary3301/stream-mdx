@@ -1,5 +1,14 @@
 # @stream-mdx/worker
 
+## 1.2.1
+
+### Patch Changes
+
+- e57fdb7: Ship the MIT LICENSE file inside every published package so license scanners and bundler notice generators find it.
+- Updated dependencies [e57fdb7]
+  - @stream-mdx/core@1.2.1
+  - @stream-mdx/plugins@1.1.2
+
 ## 1.2.0
 
 ### Minor Changes

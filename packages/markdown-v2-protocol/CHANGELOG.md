@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.3
+
+### Patch Changes
+
+- e57fdb7: Ship the MIT LICENSE file inside every published package so license scanners and bundler notice generators find it.
+- Updated dependencies [e57fdb7]
+  - @stream-mdx/core@1.2.1
+
 ## 1.0.2
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # @stream-mdx/theme-tailwind
 
+## 1.0.1
+
+### Patch Changes
+
+- e57fdb7: Ship the MIT LICENSE file inside every published package so license scanners and bundler notice generators find it.
+
 ## 1.0.0
 
 ### Major Changes

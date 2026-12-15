@@ -1,6 +1,6 @@
 {
   "name": "@stream-mdx/unified",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Remark and Rehype unified plugin adapter for StreamMDX",
   "license": "MIT",
   "repository": {
