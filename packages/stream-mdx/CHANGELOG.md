@@ -1,5 +1,12 @@
 # stream-mdx
 
+## 1.1.5
+
+### Patch Changes
+
+- Updated dependencies [6f5a0c2]
+  - @stream-mdx/react@1.3.1
+
 ## 1.1.4
 
 ### Patch Changes

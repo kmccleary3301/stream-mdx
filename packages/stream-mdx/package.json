@@ -1,6 +1,6 @@
 {
   "name": "stream-mdx",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "description": "StreamMDX convenience package (re-exports @stream-mdx/*).",
   "license": "MIT",
   "repository": {
@@ -116,7 +116,7 @@
   "dependencies": {
     "@stream-mdx/core": "1.2.1",
     "@stream-mdx/plugins": "1.1.2",
-    "@stream-mdx/react": "1.3.0",
+    "@stream-mdx/react": "1.3.1",
     "@stream-mdx/worker": "1.2.2"
   },
   "peerDependencies": {
