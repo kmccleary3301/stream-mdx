@@ -21,6 +21,7 @@ export class MarkdownWorkerClient {
   private messageErrorListener?: (event: MessageEvent<unknown>) => void;
   private cleanupCallbacks: Array<() => void> = [];
   private initialized = false;
+  private initializationPatches: Extract<WorkerOut, { type: "PATCH" }>[] = [];
   private generation: number | null = null;
   private initializationError?: Error;
 
@@ -57,14 +58,28 @@ export class MarkdownWorkerClient {
                 this.generation = message.generation;
                 this.initializationError = undefined;
               }
+            } else if (message.type === "PATCH" && !this.initialized) {
+              this.initializationPatches.push(message);
+              return;
             } else if (
-              (message.type === "PATCH" && (!this.initialized || message.generation !== this.generation)) ||
+              (message.type === "PATCH" && message.generation !== this.generation) ||
               (message.type === "FINALIZED" && !this.initialized)
             ) {
               return;
             }
+            if (message.type === "ERROR" && message.meta?.terminal !== false) {
+              this.initializationPatches.length = 0;
+            }
             for (const listener of this.listeners) {
               listener(message);
+            }
+            if (message.type === "INITIALIZED") {
+              for (const patch of this.initializationPatches.splice(0)) {
+                if (patch.generation !== this.generation) continue;
+                for (const listener of this.listeners) {
+                  listener(patch);
+                }
+              }
             }
           };
           this.errorListener = (error: Event) => {
@@ -214,6 +229,7 @@ export class MarkdownWorkerClient {
       this.initialized = false;
       this.generation = null;
       this.initializationError = undefined;
+      this.initializationPatches.length = 0;
     } else if ((msg.type === "APPEND" || msg.type === "FINALIZE") && !this.initialized) {
       throw this.initializationError ?? new Error("Wait for a matching INITIALIZED acknowledgement before posting source or FINALIZE");
     }

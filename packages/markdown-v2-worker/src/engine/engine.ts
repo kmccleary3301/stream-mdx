@@ -2496,7 +2496,7 @@ export class MarkdownEngine {
         requestedThemes,
       );
       for (const error of themeErrors) {
-        this.reportError(error, "INIT", { theme: requestedThemes });
+        this.reportError(error, "INIT", { theme: requestedThemes, terminal: false });
       }
       this.codeThemes = resolvedThemes;
     }
@@ -2543,17 +2543,17 @@ export class MarkdownEngine {
     const { patch: initialTocPatch, nextHeadings, nextSignature } = this.maybeBuildTocPatchForBlocks(this.blocks);
     this.tocHeadings = nextHeadings;
     this.tocSignature = nextSignature;
+    this.initialized = true;
+    if (initialTocPatch) this.dispatchPatchBatch([initialTocPatch]);
+    if (typeof __STREAM_MDX_COUNTERS__ !== "undefined" && __STREAM_MDX_COUNTERS__ && initialProgressPublication) {
+      this.recordParsedProgressPublication(initialProgressPublication);
+    }
     this.post({
       type: "INITIALIZED",
       schemaVersion: STREAM_MDX_SCHEMA_VERSION,
       generation: this.documentGeneration,
       snapshot,
     });
-    this.initialized = true;
-    if (initialTocPatch) this.dispatchPatchBatch([initialTocPatch]);
-    if (typeof __STREAM_MDX_COUNTERS__ !== "undefined" && __STREAM_MDX_COUNTERS__ && initialProgressPublication) {
-      this.recordParsedProgressPublication(initialProgressPublication);
-    }
   }
 
   private async handleAppend(text: string): Promise<void> {

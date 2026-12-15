@@ -86,7 +86,7 @@ let activeQueue: WorkerOut[] | null = null;
 let compileChain: Promise<void> = Promise.resolve();
 
 function withCompileLock<T>(fn: () => Promise<T>): Promise<T> {
-  let resolveChain!: () => void;
+  let resolveChain = () => {};
   const next = new Promise<void>((resolve) => {
     resolveChain = resolve;
   });
@@ -142,28 +142,12 @@ async function dispatchWorkerMessage(
     const task = scope.onmessage ? scope.onmessage({ data: message } as MessageEvent<WorkerIn>) : undefined;
     const awaited = isPromiseLike(task) ? task.then(() => undefined) : Promise.resolve();
     await withTimeout(awaited, timeoutMs, `[stream-mdx] direct compile timed out during ${message.type}`);
-    await waitForQueueSettle(queue);
     return queue;
   } finally {
     activeQueue = null;
   }
 }
 
-async function waitForQueueSettle(queue: WorkerOut[], maxWaitMs = 64): Promise<void> {
-  const start = Date.now();
-  let lastLength = queue.length;
-  let idleTicks = 0;
-  while (Date.now() - start < maxWaitMs) {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    if (queue.length === lastLength) {
-      idleTicks += 1;
-    } else {
-      lastLength = queue.length;
-      idleTicks = 0;
-    }
-    if (idleTicks >= 2) return;
-  }
-}
 
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
@@ -505,28 +489,32 @@ async function dispatchHostWorkerMessage(
 ): Promise<WorkerOut[]> {
   const queue: WorkerOut[] = [];
   const expectedType = message.type === "INIT" ? "INITIALIZED" : "FINALIZED";
-  let resolveResponse!: () => void;
+  let resolveResponse: (() => void) | undefined;
   const response = new Promise<void>((resolve) => {
     resolveResponse = resolve;
   });
   const onMessage = (event: MessageEvent<WorkerOut>) => {
     queue.push(event.data);
-    if (event.data.type === "ERROR" || event.data.type === expectedType) resolveResponse();
+    if (
+      event.data.type === expectedType ||
+      (event.data.type === "ERROR" && event.data.meta?.terminal !== false)
+    ) {
+      resolveResponse?.();
+    }
   };
   const onError = (event: ErrorEvent) => {
     queue.push({
       type: "ERROR",
       phase: message.type,
       error: { name: "WorkerError", message: event.message || "Host markdown worker failed." },
-    } as WorkerOut);
-    resolveResponse();
+    });
+    resolveResponse?.();
   };
   worker.addEventListener("message", onMessage);
   worker.addEventListener("error", onError);
   try {
     worker.postMessage(message);
     await withTimeout(response, timeoutMs, `[stream-mdx] snapshot compile timed out during ${message.type}`);
-    await waitForQueueSettle(queue);
     return queue;
   } finally {
     worker.removeEventListener("message", onMessage);
