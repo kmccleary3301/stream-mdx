@@ -1,5 +1,12 @@
 # @stream-mdx/plugins
 
+## 1.1.1
+
+### Patch Changes
+
+- Updated dependencies [e5e38e8]
+  - @stream-mdx/core@1.2.0
+
 ## 1.1.0
 
 ### Minor Changes
