@@ -1152,6 +1152,19 @@ export class ComponentRegistry {
     this.animationScopeBlockId = blockId;
   }
 
+  /** Mixed paragraph segments rendered with this registry's presentations, engines, filters and URL policy. */
+  renderParagraphSegments(
+    segments: MixedContentSegment[],
+    inlineContext?: InlinePresentationContext,
+    htmlTrees?: Record<number, HtmlTreeNode[]>,
+  ): React.ReactNode[] {
+    return renderMixedParagraphSegments(
+      segments, this.inlineComponents, DEFAULT_INLINE_HTML_RENDERERS,
+      this.htmlElements, this.literalTagContent, this.urlTransform, this, inlineContext, htmlTrees,
+      (tree) => renderOwnedHtmlTree(tree, this.ownedHtmlRenderContext(undefined, undefined, "p", inlineContext)),
+    );
+  }
+
   getRenderInlineContext(
     isFinalized?: boolean,
     blockId?: string,
@@ -1814,11 +1827,8 @@ export class ComponentRegistry {
           raw: block.payload.raw,
           meta: block.payload.meta,
           children: Array.isArray(segments) && segments.length > 0
-            ? renderMixedParagraphSegments(
-                segments, this.inlineComponents, DEFAULT_INLINE_HTML_RENDERERS,
-                this.htmlElements, this.literalTagContent, this.urlTransform, this, animCtx,
-                block.payload.meta?.mixedHtmlTrees as Record<number, HtmlTreeNode[]> | undefined,
-                (tree) => renderOwnedHtmlTree(tree, this.ownedHtmlRenderContext(undefined, undefined, "p", animCtx)),
+            ? this.renderParagraphSegments(
+                segments, animCtx, block.payload.meta?.mixedHtmlTrees as Record<number, HtmlTreeNode[]> | undefined,
               )
             : renderInlineNodes(block.payload.inline ?? [], this.inlineComponents, this.urlTransform, this, "p", animCtx),
         };
