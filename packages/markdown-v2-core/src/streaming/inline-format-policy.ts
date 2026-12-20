@@ -31,6 +31,7 @@ type InlineFormatPlan =
       validation?: { valid: boolean; errors?: string[] };
       terminationReason: LookaheadTerminationReason;
       downgradeReason: string;
+      literalFrom?: number;
     }
   | {
       surface: LookaheadSurface;
@@ -195,6 +196,18 @@ export function planInlineFormat(
   }
   const budget = new LookaheadBudget(request.budgets);
   const scan = scanInlineTokens(request.raw, enableMath, request.budgets.maxScanChars, inlineParser);
+  const plan = planScannedFormat(request, anticipation, enableMath, budget, scan);
+  if (plan.decision === "raw") plan.literalFrom = scan.literalFrom;
+  return plan;
+}
+
+function planScannedFormat(
+  request: LookaheadRequest,
+  anticipation: NormalizedFormatAnticipation,
+  enableMath: boolean,
+  budget: LookaheadBudget,
+  scan: ReturnType<typeof scanInlineTokens>,
+): InlineFormatPlan {
   const hasIncompleteFormatting = scan.stack.some((token) => token === "code" || token === "strike" || token === "strong" || token === "em");
   const hasIncompleteMathInline = scan.stack.includes("math-inline");
   const hasIncompleteMathDisplay = scan.stack.includes("math-display");
@@ -282,13 +295,21 @@ export function planInlineFormat(
   };
 }
 
+// Only code and math make the rest of an unfinished span opaque to Markdown.
+// An unmatched emphasis marker can still enclose valid formatted children.
+export function literalTailStart(content: string, parser: InlineParser, math: boolean): number {
+  if (!content.includes("`") && !(math && content.includes("$"))) return content.length;
+  return scanInlineTokens(content, math, content.length, parser).literalFrom;
+}
+
 function scanInlineTokens(
   content: string,
   enableMath: boolean,
   maxScanChars: number,
   inlineParser?: InlineParser,
-): { stack: TokenKind[]; mathDisplayCrossedNewline: boolean; maxDepth: number } {
+): { stack: TokenKind[]; mathDisplayCrossedNewline: boolean; maxDepth: number; literalFrom: number } {
   const stack: TokenKind[] = [];
+  let literalFrom = content.length;
   let mathDisplayCrossedNewline = false;
   let maxDepth = 0;
   const scanEnd = Math.min(content.length, Math.max(0, maxScanChars));
@@ -309,8 +330,13 @@ function scanInlineTokens(
     const code = content.charCodeAt(i);
     if (code === 10 || code === 13) continue;
     if (stack[stack.length - 1] === "code" && code !== 96) continue;
+    if (code === 92 && i + 1 < scanEnd) {
+      i++;
+      continue;
+    }
     if (code === 96) {
       toggleToken("code");
+      literalFrom = stack[stack.length - 1] === "code" ? i : content.length;
       continue;
     }
     if (code === 126 && i + 1 < scanEnd && content.charCodeAt(i + 1) === 126) {
@@ -342,6 +368,7 @@ function scanInlineTokens(
       if (end === 0) {
         const display = content[i + 1] === "$";
         if (!display && /[0-9]/u.test(content[i + 1] ?? "")) continue;
+        literalFrom = i;
         toggleToken(display ? "math-display" : "math-inline");
         if (display) mathDisplayCrossedNewline = /[\r\n]/u.test(content.slice(i));
         break;
@@ -349,7 +376,7 @@ function scanInlineTokens(
     }
   }
 
-  return { stack, mathDisplayCrossedNewline, maxDepth };
+  return { stack, mathDisplayCrossedNewline, maxDepth, literalFrom };
 }
 
 function appendOpsForToken(token: TokenKind, raw: string, mathDisplayCrossedNewline: boolean): LookaheadRepairOp[] {

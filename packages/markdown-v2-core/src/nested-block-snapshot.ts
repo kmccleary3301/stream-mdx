@@ -4,7 +4,7 @@ import { createBlockSnapshot, inlineNodesToPlainText } from "./block-snapshot";
 import type { InlineParser } from "./inline-parser";
 import { extractMixedContentSegments } from "./mixed-content";
 import { lowerNativeTableContent, type NativeSourceMapping, type NativeSourceReader } from "./native-table-lowering";
-import { normalizeFormatAnticipation, prepareInlineStreamingContent } from "./streaming/inline-streaming";
+import { normalizeFormatAnticipation, parseStreamingInlineNodes, prepareInlineStreamingLookahead } from "./streaming/inline-streaming";
 import type { Block, FormatAnticipationConfig, InlineNode, NodeSnapshot, ProtectedRange } from "./types";
 import { parseCodeFenceInfo, removeHeadingMarkers } from "./utils";
 
@@ -297,14 +297,13 @@ function lowerNestedBlockSnapshot(
     if (streamingInline) return streamingInline(text);
     const formatAnticipation = meta?.formatAnticipation ?? { inline: true, mathInline: true, mathBlock: true, regex: true };
     const regexAppend = normalizeFormatAnticipation(formatAnticipation).regex ? inlineParser.getRegexAnticipationAppend(text) : "";
-    const prepared = prepareInlineStreamingContent(text, {
+    const lookahead = prepareInlineStreamingLookahead(text, {
       formatAnticipation,
       math: meta?.mathEnabled !== false,
       regexAppend,
       inlineParser,
     });
-    if (prepared.kind === "raw") return [{ kind: "text", text }];
-    return inlineParser.parse(prepared.content, { cache: false });
+    return parseStreamingInlineNodes(inlineParser, text, lookahead, { math: meta?.mathEnabled !== false });
   };
   const childrenOf = (node: SyntaxNode): SyntaxNode[] => {
     const children: SyntaxNode[] = [];

@@ -57,5 +57,31 @@ async function runStreamingInlineStability(): Promise<void> {
   );
 }
 
+async function runExtensionInlineStability(): Promise<void> {
+  const harness = await createWorkerHarness();
+  await harness.send({
+    type: "INIT",
+    schemaVersion: STREAM_MDX_SCHEMA_VERSION,
+    initialContent: "",
+    prewarmLangs: [],
+    syntax: { contractVersion: 1, inline: [{ name: "ticket", pattern: { source: "#([A-Z]+-\\d+)" }, attrs: { id: 1 } }] },
+    docPlugins: { math: true },
+  });
+  const prefix = "Keep `first` and **second** [here](/docs) #ABC-42. ";
+  const chunks = [prefix, "`open", " *raw*", "` then **next", "** and $x", " + y$", " details".repeat(90), " `unfinished"];
+  for (const text of chunks) {
+    await harness.send({ type: "APPEND", text });
+    const messages = await harness.send({ type: "DUMP_BLOCKS" });
+    const dump = messages.find((message) => message.type === "DUMP_BLOCKS");
+    const nodes = dump?.blocks[0]?.payload.inline;
+    assert.ok(nodes, "expected extension-backed inline output");
+    assert.deepStrictEqual(nodes.filter((node) => node.kind !== "text").slice(0, 4).map((node) => node.kind),
+      ["code", "strong", "link", "plugin"], `lost earlier spans after ${text}`);
+    if (text === " *raw*") assert.ok(!nodes.some((node) => node.kind === "em"));
+    if (text === " `unfinished") assert.ok(nodes.some((node) => node.kind === "math-inline"));
+  }
+}
+
+await runExtensionInlineStability();
 await runStreamingInlineStability();
 console.log("Streaming inline stability test passed");

@@ -1,7 +1,21 @@
 import assert from "node:assert";
 
 import { InlineParser } from "../src/inline-parser";
-import { prepareInlineStreamingContent, prepareInlineStreamingLookahead } from "../src/streaming/inline-streaming";
+import { parseStreamingInlineNodes, prepareInlineStreamingContent, prepareInlineStreamingLookahead } from "../src/streaming/inline-streaming";
+
+function project(content: string, maxScanChars: number) {
+  const parser = new InlineParser();
+  const lookahead = prepareInlineStreamingLookahead(content, { inlineParser: parser, lookaheadBudgets: { maxScanChars } });
+  return parseStreamingInlineNodes(parser, content, lookahead, { maxScanChars });
+}
+
+for (const suffix of ["`unfinished *not emphasis*", "$x + *not emphasis*", "https://example.org/long", "a".repeat(5000)]) {
+  const raw = "`ok` " + suffix;
+  assert.deepStrictEqual(project(raw, 19), [{ kind: "code", text: "ok" }, { kind: "text", text: ` ${suffix}` }]);
+  assert.deepStrictEqual(project(raw, 0), [{ kind: "text", text: raw }]);
+}
+assert.deepStrictEqual(project("`ok`tail", 4), [{ kind: "code", text: "ok" }, { kind: "text", text: "tail" }]);
+assert.ok(project("\\` before `kept` then `pending", 512).some((node) => node.kind === "code" && node.text === "kept"));
 
 function testWithoutAnticipation() {
   const italic = prepareInlineStreamingContent("*This is incomplete", { formatAnticipation: false });

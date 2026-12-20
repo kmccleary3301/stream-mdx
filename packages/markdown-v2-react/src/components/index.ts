@@ -58,7 +58,7 @@ import {
   resolveNodePresentationProps,
   validateNodePresentations,
 } from "../renderer/node-presentations";
-import { AnimationTimeline, resolveAnimatedOptions, splitTextSegments, type RenderInlineAnimationContext, type ResolvedAnimatedOptions } from "../animation";
+import { AnimationTimeline, resolveAnimatedOptions, splitTextSegments, type AnimationRenderPlan, type RenderInlineAnimationContext, type ResolvedAnimatedOptions } from "../animation";
 import { DefaultDiffRenderer } from "./diff-renderer";
 import { KaTeXBlockMath, KaTeXInlineMath } from "./katex-math";
 import { DEFAULT_TABLE_VIRTUALIZATION_CONFIG, resolveTableVirtualizationConfig, type TableVirtualizationConfig, type TableVirtualizationOptions } from "../renderer/virtualized-table";
@@ -92,9 +92,24 @@ function presentationText(node: React.ReactNode): string {
 }
 
 type InlinePresentationContext = RenderInlineAnimationContext & {
+  readonly animationPlan?: AnimationRenderPlan;
   readonly sourceGuard?: () => void;
   readonly isStandalone?: boolean;
 };
+
+function AnimationRenderPlanCommit({
+  timeline,
+  plan,
+}: {
+  timeline: AnimationTimeline;
+  plan: AnimationRenderPlan;
+}): null {
+  React.useLayoutEffect(() => {
+    timeline.commitRenderPlan(plan);
+  }, [timeline, plan]);
+  return null;
+}
+
 function splitAnimationTextSegments(
   text: string,
   sep: "word" | "char",
@@ -131,9 +146,21 @@ export function renderInlineNodes(
   parentTagName?: string,
   animationContext?: InlinePresentationContext,
 ): React.ReactNode {
-  const standaloneContext = animationContext?.isStandalone ??
+  const renderContext = animationContext?.animated
+    && !animationContext.isFinalized
+    && animationContext.timeline
+    && !animationContext.animationPlan
+    ? {
+        ...animationContext,
+        animationPlan: animationContext.timeline.createRenderPlan(
+          animationContext.nodeKeyPrefix ?? "",
+          animationContext.animated.stagger,
+        ),
+      }
+    : animationContext;
+  const standaloneContext = renderContext?.isStandalone ??
     Boolean(isStandaloneImageContainer(parentTagName) && containsSingleImage(nodes));
-  const parentContext = standaloneContext ? { ...animationContext, isStandalone: true } : animationContext;
+  const parentContext = standaloneContext ? { ...renderContext, isStandalone: true } : renderContext;
   return nodes.map((node, index) => {
     const key = `${node.kind}-${index}`;
     const itemChildContext = parentContext?.animated && !parentContext.isFinalized
@@ -155,39 +182,19 @@ export function renderInlineNodes(
         if (textComponent && textComponent !== defaultInlineComponents.text) {
           return presentInline(React.createElement(textComponent, { key, text: node.text }));
         }
-        if (animationContext?.animated && !animationContext.isFinalized && animationContext.timeline) {
-          const { animated, timeline, nodeKeyPrefix } = animationContext;
-          const nodeKey = nodeKeyPrefix ? `${nodeKeyPrefix}:${key}` : key;
+        if (parentContext?.animated && !parentContext.isFinalized && parentContext.timeline && parentContext.animationPlan) {
+          const { animated, timeline, animationPlan } = parentContext;
           const segments = splitAnimationTextSegments(node.text, animated.sep, animated.animateWhitespace);
-          const animatedSegmentCount = segments.reduce(
-            (count, segment) => count + (animated.animateWhitespace || !/^\s+$/u.test(segment) ? 1 : 0),
-            0,
-          );
-          const state = timeline.getNodeState(nodeKey);
-          if (animatedSegmentCount > state.count) {
-            const newCount = animatedSegmentCount - state.count;
-            const newDelays = timeline.schedule(newCount, animated.stagger);
-            state.delays.push(...newDelays);
-            state.count = animatedSegmentCount;
-          } else if (animatedSegmentCount < state.count) {
-            state.count = animatedSegmentCount;
-            state.delays.length = animatedSegmentCount;
-          }
-          const animName = animated.animationName;
-          const durationStr = animated.durationStr;
-          let animationIndex = 0;
           const spans = segments.map((segment, segmentIndex) => {
-            if (!animated.animateWhitespace && /^\s+$/u.test(segment)) return segment;
-            const delay = state.delays[animationIndex] ?? 0;
-            animationIndex += 1;
+            const ref = animationPlan.addSegment(segment, animated.animateWhitespace || !/^\s+$/u.test(segment));
+            if (!ref) return segment;
             const animStyle: React.CSSProperties & Record<string, string | number> = {
-              "--sm-anim-duration": durationStr,
+              "--sm-anim-duration": animated.durationStr,
               "--sm-anim-easing": animated.easing,
-              "--sm-anim-delay": `${delay}ms`,
             };
-            if (animName) {
-              animStyle["--sm-anim-name"] = animName;
-              animStyle.animationName = animName;
+            if (animated.animationName) {
+              animStyle["--sm-anim-name"] = animated.animationName;
+              animStyle.animationName = animated.animationName;
             }
             return React.createElement(
               "span",
@@ -195,11 +202,22 @@ export function renderInlineNodes(
                 key: segmentIndex,
                 className: animated.className,
                 style: animStyle,
+                ref,
               },
               segment,
             );
           });
-          return presentInline(React.createElement(React.Fragment, { key }, ...spans));
+          const presented = presentInline(React.createElement(React.Fragment, { key }, ...spans));
+          return React.createElement(
+            React.Fragment,
+            { key },
+            presented,
+            React.createElement(AnimationRenderPlanCommit, {
+              key: `${key}-animation-plan`,
+              timeline,
+              plan: animationPlan,
+            }),
+          );
         }
         return presentInline(React.createElement(React.Fragment, { key, children: node.text }));
       }
@@ -1176,8 +1194,8 @@ export class ComponentRegistry {
         && this.animationScopeBlockId
         && (blockId === this.animationScopeBlockId || blockId.startsWith(`${this.animationScopeBlockId}:`)),
       );
-    const activeLastBlockScope = this.animatedOptions?.scope === "last-block" && inAnimationScope;
-    let context: RenderInlineAnimationContext | undefined;
+    const activeLastBlockScope = this.animatedOptions?.scope === "last-block" && inAnimationScope && blockId !== this.animationScopeBlockId;
+    let context: InlinePresentationContext | undefined;
     if (isFinalized && !activeLastBlockScope) {
       if (blockId && this.animationTimeline) {
         this.animationTimeline.releasePrefix(blockId);
@@ -1189,6 +1207,15 @@ export class ComponentRegistry {
         animated: this.animatedOptions,
         timeline: this.animationTimeline,
         nodeKeyPrefix: blockId,
+      };
+    }
+    if (context?.animated && context.timeline) {
+      context = {
+        ...context,
+        animationPlan: context.timeline.createRenderPlan(
+          blockId ?? context.nodeKeyPrefix ?? "",
+          context.animated.stagger,
+        ),
       };
     }
     if (!sourceGuard) return context;
@@ -1205,7 +1232,10 @@ export class ComponentRegistry {
 
 
   releaseFinalizedBlockAnimations(blockId: string): void {
-    this.animationTimeline?.releasePrefix(blockId);
+    const activeLastBlock = this.animatedOptions?.scope === "last-block"
+      && this.animationScopeBlockId
+      && blockId.startsWith(`${this.animationScopeBlockId}:`);
+    if (!activeLastBlock) this.animationTimeline?.releasePrefix(blockId);
   }
 
 

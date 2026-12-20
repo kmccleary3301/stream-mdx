@@ -1,4 +1,4 @@
-import type { FormatAnticipationConfig } from "../types";
+import type { FormatAnticipationConfig, InlineNode } from "../types";
 import type {
   LookaheadContainerContext,
   LookaheadDecisionTrace,
@@ -8,7 +8,7 @@ import type {
 } from "./lookahead-contract";
 import type { InlineParser } from "../inline-parser";
 
-import { planInlineFormat, planRegexLookahead, traceFromFormatPlan, traceFromRegexPlan } from "./inline-format-policy";
+import { literalTailStart, planInlineFormat, planRegexLookahead, traceFromFormatPlan, traceFromRegexPlan } from "./inline-format-policy";
 import { planHtmlInline, planMdxTag, planMdxExpression, traceFromPlan } from "./mixed-tag-policy";
 import { applyRepairOps, renderAppendedSuffix } from "./lookahead-repair";
 
@@ -134,6 +134,8 @@ export type InlineLookaheadPrepareOptions = {
 
 export type InlineLookaheadPrepareResult = {
   prepared: InlineStreamingPrepareResult;
+  /** Start of an unfinished literal span, if the lookahead scanner ran. */
+  literalFrom?: number;
   trace: LookaheadDecisionTrace[];
   container: LookaheadContainerContext;
 };
@@ -154,6 +156,38 @@ export type SurfaceLookaheadPrepareResult = {
   trace: LookaheadDecisionTrace[];
   container: LookaheadContainerContext;
 };
+
+/**
+ * A rejected repair does not invalidate earlier authored Markdown. Never feed
+ * synthetic delimiters into the strict parse, or parse an unbounded tail just
+ * because lookahead declined it. The next append reconsiders the raw suffix.
+ */
+export function parseStreamingInlineNodes(
+  parser: InlineParser,
+  content: string,
+  lookahead: InlineLookaheadPrepareResult,
+  options?: { maxScanChars?: number; math?: boolean; onAttemptedReference?: (label: string) => void },
+): InlineNode[] {
+  const { prepared } = lookahead;
+  const parseOptions = { cache: false, onAttemptedReference: options?.onAttemptedReference };
+  if (prepared.kind === "parse") return parser.parse(prepared.content, parseOptions);
+
+  const limit = options?.maxScanChars ?? DEFAULT_LOOKAHEAD_BUDGETS.maxScanChars;
+  let end = Math.min(content.length, Math.max(0, Math.floor(limit)));
+  // Avoid creating a truncated autolink at an artificial end of input.
+  if (end < content.length && !/\s/u.test(content[end]!)) {
+    while (end > 0 && !/[\s`*~$)\]]/u.test(content[end - 1]!)) end--;
+  }
+  end = lookahead.literalFrom ?? literalTailStart(content.slice(0, end), parser, options?.math !== false);
+  if (end === content.length) return parser.parse(content, parseOptions);
+  if (!end) return [{ kind: "text", text: content }];
+  const nodes = parser.parse(content.slice(0, end), parseOptions);
+  const last = nodes[nodes.length - 1];
+  const suffix = content.slice(end);
+  if (last?.kind === "text") nodes[nodes.length - 1] = { kind: "text", text: last.text + suffix };
+  else nodes.push({ kind: "text", text: suffix });
+  return nodes;
+}
 
 export function prepareInlineStreamingContent(
   content: string,
@@ -183,6 +217,7 @@ export function prepareInlineStreamingLookahead(
 
   if (formatPlan.decision === "raw") {
     return {
+      literalFrom: formatPlan.literalFrom,
       prepared: {
         kind: "raw",
         status: "raw",

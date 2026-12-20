@@ -57,6 +57,7 @@
     "test:regression:html": "tsx scripts/regression/run-html-snapshots.ts",
     "test:regression:html:update": "UPDATE_SNAPSHOTS=1 tsx scripts/regression/run-html-snapshots.ts",
     "test:regression:scheduler-parity": "tsx scripts/regression/run-scheduler-parity.ts",
+    "test:regression:inline-continuity": "tsx scripts/regression/run-inline-continuity.ts",
     "test:regression:seeded-smoke": "tsx scripts/regression/run-seeded-smoke.ts",
     "test:regression:seeded-smoke:server": "tsx scripts/regression/run-seeded-smoke-with-server.ts",
     "test:regression:shell-accessibility": "tsx scripts/regression/run-shell-accessibility.ts",

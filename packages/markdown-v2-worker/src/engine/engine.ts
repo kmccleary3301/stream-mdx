@@ -112,6 +112,7 @@ import {
   normalizeFormatAnticipation,
   normalizeLang,
   parseCodeFenceInfo,
+  parseStreamingInlineNodes,
   prepareInlineStreamingLookahead,
   removeHeadingMarkers,
   findUnmatchedBareAnchorOffsets,
@@ -6284,15 +6285,13 @@ export class MarkdownEngine {
       context,
       lookaheadBudgets: this.lookaheadBudgets,
       inlineParser: this.inlineParser,
-
     });
     const prepared = orchestration.prepared;
-    const inline = existingInline ?? (prepared.kind === "raw"
-      ? [{ kind: "text", text: content }]
-      : this.inlineParser.parse(prepared.content, {
-          cache: false,
-          ...(onAttemptedReference ? { onAttemptedReference } : {}),
-        }));
+    const inline = existingInline ?? parseStreamingInlineNodes(this.inlineParser, content, orchestration, {
+      maxScanChars: this.lookaheadBudgets?.maxScanChars,
+      math: this.enableMath,
+      onAttemptedReference,
+    });
     return {
       inline,
       status: prepared.status,

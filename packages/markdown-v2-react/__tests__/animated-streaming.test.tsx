@@ -283,6 +283,100 @@ async function testTwoBlocksIsolation(): Promise<void> {
   });
 }
 
+async function testMarkupPromotionDoesNotReplayVisibleWords(): Promise<void> {
+  const scenarios = [
+    { className: "arrival", scope: "last-block" as const },
+    { className: "user-arrival", animation: "custom-arrival", scope: "last-block" as const },
+  ];
+
+  for (const animated of scenarios) {
+    const window = await setupDom();
+    const container = window.document.getElementById("root")!;
+    const root = createRoot(container);
+    const style = window.document.createElement("style");
+    style.textContent = `
+      .arrival { animation-name: arrival-from-class; animation-duration: 1s; }
+      .user-arrival { animation-name: class-arrival; animation-duration: 1s; }
+    `;
+    window.document.head.append(style);
+
+    const initial = makeStreamingParagraph("p-promotion", "Before **reviewing");
+    const store = createRendererStore([initial]);
+    await act(async () => {
+      root.render(<MarkdownBlocksRenderer store={store} blocks={[initial]} animated={animated} />);
+    });
+
+    const initialSpans = Array.from(container.querySelectorAll<HTMLSpanElement>(`.${animated.className}`));
+    assert.equal(initialSpans.length, 2);
+    assert.equal(initialSpans[1].textContent, "**reviewing");
+
+    const promoted: Block = {
+      id: "p-promotion",
+      type: "paragraph",
+      isFinalized: false,
+      payload: {
+        raw: "Before **reviewing** now",
+        inline: [
+          { kind: "text", text: "Before " },
+          { kind: "strong", children: [{ kind: "text", text: "reviewing" }] },
+          { kind: "text", text: " now" },
+        ],
+        meta: { inlineStatus: "anticipated" },
+      },
+    };
+    await act(async () => {
+      store.applyPatches([
+        {
+          op: "setProps",
+          at: { blockId: "p-promotion", nodeId: "p-promotion" },
+          props: { block: promoted },
+        },
+      ]);
+      root.render(<MarkdownBlocksRenderer store={store} blocks={[promoted]} animated={animated} />);
+      await new Promise(window.requestAnimationFrame.bind(window));
+    });
+
+    const promotedSpans = Array.from(container.querySelectorAll<HTMLSpanElement>(`.${animated.className}`));
+    assert.equal(promotedSpans.length, 4, "markup promotion must retain visible spans and animate appended words");
+    const promotedWord = promotedSpans.find((span) => span.textContent === "reviewing");
+    const arrivedWord = promotedSpans.find((span) => span.textContent === "now");
+    assert.ok(promotedWord);
+    assert.equal(promotedWord.style.animationName, "none", "a remounted visible word must not run class or named animations again");
+    assert.ok(arrivedWord);
+    if ("animation" in animated) {
+      assert.equal(arrivedWord.style.animationName, "custom-arrival", "explicit animation names remain active for new words");
+    } else {
+      assert.equal(arrivedWord.style.animationName, "", "class-only animation names remain controlled by the configured class");
+    }
+
+    const finalized: Block = {
+      ...promoted,
+      isFinalized: true,
+      payload: {
+        ...promoted.payload,
+        meta: { inlineStatus: "complete" },
+      },
+    };
+    await act(async () => {
+      store.applyPatches([
+        {
+          op: "setProps",
+          at: { blockId: "p-promotion", nodeId: "p-promotion" },
+          props: { block: finalized },
+        },
+      ]);
+      root.render(<MarkdownBlocksRenderer store={store} blocks={[finalized]} animated={animated} />);
+      await new Promise(window.requestAnimationFrame.bind(window));
+    });
+
+    assert.equal(container.textContent, "Before reviewing now");
+    assert.equal(container.querySelectorAll(`.${animated.className}`).length, 0, "finalized output must not replay entrance animations");
+    await act(async () => {
+      root.unmount();
+    });
+  }
+}
+
 function testLargeBurstBacklogCap(): void {
   const timeline = new AnimationTimeline({ now: () => 0, maxBacklogMs: 320, stagger: 20 });
   const delays = timeline.schedule(1000);
@@ -329,6 +423,7 @@ async function runAllTests(): Promise<void> {
   await testSepChar();
   await testFinalizedAndSsrNoSpans();
   await testTwoBlocksIsolation();
+  await testMarkupPromotionDoesNotReplayVisibleWords();
   await testLargeBurstRendering();
   console.log("All animated streaming tests passed successfully!");
 }

@@ -315,7 +315,7 @@ Nested contexts such as list item + emphasis + math + MDX are governed by the sa
 
 ### Bounded provisional input in 1.0
 
-The provisional scanner checks source length before completeness scanning and starts its provider timer before the scanning pass. All provisional inputs over `maxScanChars: 512` fall back to raw text, including closed strings. It does not scan an oversized provisional input merely to determine whether delimiters are complete. Oversized finalized/nonprovisional complete content is preserved; within-budget finalized projection keeps its existing behavior rather than globally forbidding repairs.
+The provisional scanner checks source length before completeness scanning and starts its provider timer before the scanning pass. Inputs over `maxScanChars: 512` skip speculative repair, including closed strings. A `raw` decision describes the unresolved tail, not the entire paragraph: completed inline formatting within the scan window remains visible. Open code and math tails and text beyond the window stay literal until more input resolves them or the block finalizes. Oversized finalized/nonprovisional complete content is preserved; within-budget finalized projection keeps its existing behavior rather than globally forbidding repairs.
 
 Declared default caps are `maxNewlines: 2`, `maxSyntheticOps: 6`, `maxNestingDepth: 8`, `maxValidationFailures: 1`, and `maxProviderMs: 5`, alongside `maxScanChars: 512`. The cooperative timer is not a measured latency guarantee. These bounds do not establish the separate ordering-tuple, automatic safety-mode, or metrics requirements elsewhere in this historical contract.
 

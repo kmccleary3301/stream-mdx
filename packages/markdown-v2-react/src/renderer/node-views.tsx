@@ -856,7 +856,7 @@ const ParagraphBlockView: React.FC<{
       return renderPresentation(structured);
     }
 
-    if (meta.inlineStatus === "complete" || meta.inlineStatus === "anticipated" || registry.getAnimatedOptions()) {
+    if (block.payload.inline?.length || registry.getAnimatedOptions()) {
       const inlineNodes = Array.isArray(block.payload.inline) && block.payload.inline.length > 0 ? block.payload.inline : (raw ? [{ kind: "text" as const, text: raw }] : []);
       const containsDisplayMath = inlineNodes.some((node) => node.kind === "math-display");
       if (containsDisplayMath) {
@@ -882,8 +882,16 @@ const ParagraphBlockView: React.FC<{
         recordViewRecords(store, inlineNodes.length);
       }
       const partialInline = renderInlineNodes(inlineNodes, inlineComponents, registry.getUrlTransform(), registry, "p", registry.getRenderInlineContext(block.isFinalized, block.id, captureNodeSourceGuard(store, block.id)));
+      // Keep the same paragraph component at EOF so React can retain its inline children.
+      const ParagraphComponent = registry.getBlockComponent("paragraph");
       return renderFilteredParagraph(
-        <p className="markdown-paragraph streaming-partial">{partialInline}</p>,
+        React.createElement(ParagraphComponent, {
+          className: "streaming-partial",
+          inlines: inlineNodes,
+          raw,
+          meta,
+          children: partialInline,
+        }),
         () => partialInline,
         "markdown-paragraph streaming-partial",
       );

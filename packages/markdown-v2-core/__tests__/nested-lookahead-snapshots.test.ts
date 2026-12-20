@@ -73,6 +73,24 @@ function testNestedRegexInsideListItem() {
   assert.ok(collectInlineText(inline).includes("Ref"), "expected list-item text");
 }
 
+{
+  const snapshot = createBlockSnapshot({
+    id: "list-tail",
+    type: "list",
+    isFinalized: false,
+    payload: {
+      raw: "- Keep **bold** and `code` before `unfinished",
+      meta: { ordered: false, formatAnticipation: false },
+    },
+  });
+  const item = findListItem(snapshot, "Keep");
+  assert.ok(item);
+  const inline = (item.props?.inline ?? []) as InlineNode[];
+  assert.ok(inline.some((node) => node.kind === "strong"));
+  assert.ok(inline.some((node) => node.kind === "code" && node.text === "code"));
+  assert.ok(collectInlineText(inline).endsWith("before `unfinished"));
+}
+
 function testNestedBlockquoteUsesListInlinePath() {
   const block: Block = {
     id: "list-3",
