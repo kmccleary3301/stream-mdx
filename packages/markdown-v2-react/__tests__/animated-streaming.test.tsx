@@ -377,6 +377,28 @@ async function testMarkupPromotionDoesNotReplayVisibleWords(): Promise<void> {
   }
 }
 
+async function testRepeatedProseAfterCode(): Promise<void> {
+  const window = await setupDom();
+  const container = window.document.getElementById("root")!;
+  const root = createRoot(container);
+  const initial = makeStreamingParagraph("code-promotion", "Before `data");
+  const store = createRendererStore([initial]);
+  await act(async () => {
+    root.render(<MarkdownBlocksRenderer store={store} blocks={[initial]} animated={true} />);
+  });
+
+  const next = makeStreamingParagraph(initial.id, "Before `data`data");
+  next.payload.inline = [{ kind: "text", text: "Before " }, { kind: "code", text: "data" }, { kind: "text", text: "data" }];
+  await act(async () => {
+    store.applyPatches([{ op: "setProps", at: { blockId: initial.id, nodeId: initial.id }, props: { block: next } }]);
+    await new Promise(window.requestAnimationFrame.bind(window));
+  });
+  const prose = container.querySelector<HTMLSpanElement>("code + .stream-mdx-anim");
+  assert.equal(prose?.textContent, "data");
+  assert.equal(prose.style.animationName, "stream-mdx-fade-in");
+  await act(async () => { root.unmount(); });
+}
+
 function testLargeBurstBacklogCap(): void {
   const timeline = new AnimationTimeline({ now: () => 0, maxBacklogMs: 320, stagger: 20 });
   const delays = timeline.schedule(1000);
@@ -424,6 +446,7 @@ async function runAllTests(): Promise<void> {
   await testFinalizedAndSsrNoSpans();
   await testTwoBlocksIsolation();
   await testMarkupPromotionDoesNotReplayVisibleWords();
+  await testRepeatedProseAfterCode();
   await testLargeBurstRendering();
   console.log("All animated streaming tests passed successfully!");
 }

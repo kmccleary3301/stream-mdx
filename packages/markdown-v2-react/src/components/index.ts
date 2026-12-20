@@ -287,6 +287,8 @@ export function renderInlineNodes(
       }
 
       case "code": {
+        // Consume previously literal code so matching prose after it still animates.
+        parentContext?.animationPlan?.addSegment(node.text, false);
         if (!registry?.hasElementFilters()) {
           return presentInline(React.createElement(components.code, { key, text: node.text }));
         }
