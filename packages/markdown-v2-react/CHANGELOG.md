@@ -1,5 +1,15 @@
 # @stream-mdx/react
 
+## 1.3.2
+
+### Patch Changes
+
+- 8579416: Keep completed inline formatting visible when a later span is incomplete or exceeds the streaming lookahead limit. Previously visible words no longer fade in again when Markdown formatting changes.
+- Updated dependencies [8579416]
+  - @stream-mdx/core@1.2.2
+  - @stream-mdx/worker@1.2.3
+  - @stream-mdx/protocol@1.0.4
+
 ## 1.3.1
 
 ### Patch Changes

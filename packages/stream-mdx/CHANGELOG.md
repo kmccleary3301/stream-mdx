@@ -1,5 +1,15 @@
 # stream-mdx
 
+## 1.1.6
+
+### Patch Changes
+
+- Updated dependencies [8579416]
+  - @stream-mdx/core@1.2.2
+  - @stream-mdx/worker@1.2.3
+  - @stream-mdx/react@1.3.2
+  - @stream-mdx/plugins@1.1.3
+
 ## 1.1.5
 
 ### Patch Changes

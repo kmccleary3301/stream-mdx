@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.4
+
+### Patch Changes
+
+- Updated dependencies [8579416]
+  - @stream-mdx/core@1.2.2
+  - @stream-mdx/protocol@1.0.4
+
 ## 1.0.3
 
 ### Patch Changes
