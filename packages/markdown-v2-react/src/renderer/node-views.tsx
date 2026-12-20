@@ -856,7 +856,9 @@ const ParagraphBlockView: React.FC<{
       return renderPresentation(structured);
     }
 
-    if (block.payload.inline?.length || registry.getAnimatedOptions()) {
+    // Unmanaged paragraphs can carry stale semantic props while their source
+    // range grows. Only a worker projection owns a prepared partial prefix.
+    if (meta.inlineStatus !== undefined || block.payload.meta?.inlineLookahead !== undefined || registry.getAnimatedOptions()) {
       const inlineNodes = Array.isArray(block.payload.inline) && block.payload.inline.length > 0 ? block.payload.inline : (raw ? [{ kind: "text" as const, text: raw }] : []);
       const containsDisplayMath = inlineNodes.some((node) => node.kind === "math-display");
       if (containsDisplayMath) {
